@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" role="img" aria-label="crewdiary — You are the boss. Your agents are the crew.">
+  <title>crewdiary — Report. Ask. Remember.</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B0F14"/><stop offset="1" stop-color="#101823"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2F8CFF" stop-opacity=".6"/><stop offset="1" stop-color="#22C55E" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="8" fill="url(#glow)"/>
+  <g transform="translate(96,150)">
+    <rect width="340" height="340" rx="76" fill="#151B23" stroke="#26303D" stroke-width="2"/>
+    <path d="M159 111 A70 70 0 1 0 159 229" fill="none" stroke="#F3F6F9" stroke-width="46"/>
+    <path fill-rule="evenodd" fill="#F3F6F9" d="M189 84 H240 A86 86 0 0 1 240 256 H189 Z M224 130 H237 A40 40 0 0 1 237 210 H224 Z"/>
+    <circle cx="299" cy="170" r="28" fill="#151B23"/><circle cx="299" cy="170" r="19" fill="#2F8CFF"/>
+  </g>
+  <text x="512" y="252" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="104" font-weight="700" letter-spacing="-3" fill="#F3F6F9">crewdiary</text>
+  <text x="518" y="322" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="600" fill="#F3F6F9">You are the boss.</text>
+  <text x="518" y="372" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="600" fill="#F3F6F9">Your agents are the crew.</text>
+  <text x="518" y="432" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="27" fill="#9AA7B4">Report. Ask. Remember. · local-first · MIT</text>
+  <g font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="23" font-weight="700">
+    <rect x="518" y="472" width="170" height="52" rx="26" fill="#22C55E"/>
+    <text x="603" y="506" text-anchor="middle" fill="#062B16">✓ Approve</text>
+    <rect x="706" y="472" width="150" height="52" rx="26" fill="#EF4444"/>
+    <text x="781" y="506" text-anchor="middle" fill="#2B0606">✕ Reject</text>
+  </g>
+</svg>
