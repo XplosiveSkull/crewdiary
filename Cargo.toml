@@ -1,11 +1,14 @@
 [package]
 name = "crewdiary"
-version = "0.13.0"
+version = "0.13.1"
 edition = "2021"
 license = "MIT"
 description = "The crew's diary: local-first planner, decision inbox and auto-journal for a human who works with AI agents."
 readme = "README.md"
+repository = "https://github.com/XplosiveSkull/crewdiary"
+homepage = "https://github.com/XplosiveSkull/crewdiary"
 keywords = ["ai-agents", "journal", "planner", "cli", "local-first"]
+exclude = ["docs/*.svg"]
 categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]

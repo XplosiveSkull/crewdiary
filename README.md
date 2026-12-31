@@ -4,6 +4,22 @@
 
 **Agents write the diary, ask before risky moves, you approve in one screen — they can never approve themselves.**
 
+[![crates.io](https://img.shields.io/crates/v/crewdiary.svg)](https://crates.io/crates/crewdiary)
+[![Downloads](https://img.shields.io/crates/d/crewdiary.svg)](https://crates.io/crates/crewdiary)
+[![GitHub](https://img.shields.io/badge/GitHub-XplosiveSkull%2Fcrewdiary-black)](https://github.com/XplosiveSkull/crewdiary)
+
+**Install:** `cargo install crewdiary` · **crates.io:** https://crates.io/crates/crewdiary · **Source:** https://github.com/XplosiveSkull/crewdiary
+
+## See it
+
+![crewdiary demo — approve, reject, journal, planner, crew, report](https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/demo.svg)
+
+![Decision inbox — two decisions waiting on you](https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/screenshot-decide.svg)
+
+![Crew boss view — autonomy, trust dial, connect your crew](https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/screenshot-crew.svg)
+
+*Real app, generic demo data. Your diary never leaves your machine.*
+
 Built for the solo builder running 3+ AI agents daily. Not a chat app,
 not a tunnel, not a calendar replacement, not another Linear: a
 journal + planner + drag-drop crew board you and your AI team maintain

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1 — Cross-links + screenshots (docs only)
+- README: crates.io + GitHub badges/links both ways, real-app screenshots and demo recording (generic demo data).
+- Cargo metadata: repository + homepage point to the GitHub repo.
+
 ## 0.13.0 — Steal list: easy setup, claims, handovers, QR pairing
 - QA fixes: `crewdiary brief | head` no longer panics (SIGPIPE default restored); `pair list` shows pending pairing state before redemption; app search shows a live match count (Esc clears); pair warns when the detected address is not LAN/Tailscale.
 - Setup prompt: `crewdiary setup-prompt` + README copy block — paste one prompt, your agent sets up its own boss (privacy lines, keys never in chat, doctor + test-gate proof, agent never self-approves).
