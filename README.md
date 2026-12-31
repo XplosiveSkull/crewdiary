@@ -13,20 +13,47 @@ Risky moves stop and wait for your verdict. You approve or reject in one screen 
 <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
 </p>
 
-<p align="center"><b>Install:</b> <code>cargo install crewdiary</code> · <a href="https://crates.io/crates/crewdiary">crates.io</a> · <a href="https://github.com/XplosiveSkull/crewdiary">GitHub</a></p>
+## Install — pick your door
 
-## Two doors in
+**Door A — paste one prompt (easiest, non-coders).** Give the setup
+prompt below to your agent; it installs and connects everything, then
+shows you a test approval to decide. You never touch a terminal.
 
-**Door 1 — just the rules.** [BossBook](skills/bossbook/README.md) is seven
-installable skills for non-coders who manage AI agents like a crew:
-mock first, ask before risky, prove done. No Rust needed —
-`npx skills add XplosiveSkull/crewdiary`, or copy the folders from
-[`skills/bossbook/`](skills/bossbook/README.md).
+**Door B — one command.** If you have Node (most agent users do):
 
-**Door 2 — the full boss system.** `cargo install crewdiary` adds the
-diary and approval gate: agents report, risky actions wait for your
-verdict, every decision is remembered. BossBook is the rule book;
-crewdiary is where the verdicts live. **Ask. Show. Prove.**
+```sh
+npx crewdiary setup
+```
+
+That downloads the ready-made app, finds your agents, connects them,
+gives them the rule book, and proves the approval step — one confirm,
+one undo command. *(npm package lands with the 0.14.0 release.)*
+
+**Door C — download the app.** Ready-made Windows (.exe zip), macOS
+and Linux builds on
+[GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases)
+— unzip, run `crewdiary setup`. *(Binaries land with the 0.14.0
+release; unsigned for now, so Windows/macOS may show a warning.)*
+
+**Door D — developers.** `cargo install crewdiary` ·
+[crates.io](https://crates.io/crates/crewdiary)
+
+## One system, three parts
+
+- **BossBook — the rules.** Seven installable skills for non-coders
+  who manage AI agents like a crew: mock first, ask before risky,
+  prove done. `crewdiary setup` installs them for you, or grab just
+  the rules: `npx skills add XplosiveSkull/crewdiary`
+  ([BossBook README](skills/bossbook/README.md)).
+- **crewdiary — the diary + gate.** Agents report, risky actions wait
+  for your verdict (computer or paired phone), every decision is
+  remembered.
+- **crewdiary hands — the hands.** Clicks and types for you; pay,
+  delete, send and publish always stop in your Decision Inbox first.
+  *(v0.14 drives a mock desktop — real desktop driver is next; the
+  gate is real.)*
+
+**Ask. Show. Prove.**
 
 ## See it
 
@@ -101,8 +128,8 @@ RULES YOU MUST FOLLOW:
 - If a step fails, diagnose it, fix what is safe, and tell me plainly what is still open. Do not fake success.
 
 STEPS:
-1. Install crewdiary: if `crewdiary --version` already works, keep it. Otherwise run `cargo install crewdiary` (Rust). If cargo is missing, tell me and stop — do not install toolchains without asking.
-2. Run `crewdiary setup --yes`. It detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one idempotently with config backups, installs the crewdiary skill/instructions, and writes a setup manifest (`crewdiary setup --undo` reverses it).
+1. Install crewdiary, easiest first: if `crewdiary --version` already works, keep it. Else if Node is present, use `npx crewdiary` for every crewdiary command below. Else if cargo is present, `cargo install crewdiary`. If none work, tell me plainly and stop — do not install toolchains without asking.
+2. Run `crewdiary setup --yes` (or `npx crewdiary setup --yes`). One command does everything: detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one with backups, installs the BossBook rule book (7 boss skills: mock-first, ask-before-risky, prove-done, plain-verdict, no-slop-design, checklist-build, launch-gate) into each agent that has a skills folder, and writes a setup manifest (`crewdiary setup --undo` reverses all of it).
 3. Run `crewdiary doctor` and show me the result.
 4. Prove the gate: the setup ends with a test decision waiting in my inbox. Show me it with `crewdiary inbox` and let ME approve or reject it (`crewdiary decide <id> approve`). Do not decide it yourself.
 5. Read `crewdiary guidance show` and `crewdiary brief`, then report back in plain words: which agents are connected, which are gate-capable vs report-only, what is waiting for me, and anything still open.

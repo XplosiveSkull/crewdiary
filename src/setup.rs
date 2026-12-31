@@ -99,8 +99,8 @@ RULES YOU MUST FOLLOW:
 - If a step fails, diagnose it, fix what is safe, and tell me plainly what is still open. Do not fake success.
 
 STEPS:
-1. Install crewdiary: if `crewdiary --version` already works, keep it. Otherwise run `cargo install crewdiary` (Rust). If cargo is missing, tell me and stop — do not install toolchains without asking.
-2. Run `crewdiary setup --yes`. It detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one idempotently with config backups, installs the crewdiary skill/instructions, and writes a setup manifest (`crewdiary setup --undo` reverses it).
+1. Install crewdiary, easiest first: if `crewdiary --version` already works, keep it. Else if Node is present, use `npx crewdiary` for every crewdiary command below. Else if cargo is present, `cargo install crewdiary`. If none work, tell me plainly and stop — do not install toolchains without asking.
+2. Run `crewdiary setup --yes` (or `npx crewdiary setup --yes`). One command does everything: detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one with backups, installs the BossBook rule book (7 boss skills: mock-first, ask-before-risky, prove-done, plain-verdict, no-slop-design, checklist-build, launch-gate) into each agent that has a skills folder, and writes a setup manifest (`crewdiary setup --undo` reverses all of it).
 3. Run `crewdiary doctor` and show me the result.
 4. Prove the gate: the setup ends with a test decision waiting in my inbox. Show me it with `crewdiary inbox` and let ME approve or reject it (`crewdiary decide <id> approve`). Do not decide it yourself.
 5. Read `crewdiary guidance show` and `crewdiary brief`, then report back in plain words: which agents are connected, which are gate-capable vs report-only, what is waiting for me, and anything still open.
@@ -397,6 +397,78 @@ fn ensure_agent(conn: &Connection, slug: &str, name: &str) -> Result<(i64, Strin
     }
 }
 
+// ------------------------------------------------------------------
+// BossBook: the boss rule book, embedded in the binary so one
+// install gives every connected agent the rules. Ask. Show. Prove.
+// ------------------------------------------------------------------
+
+pub const BOSSBOOK_SKILLS: &[(&str, &str)] = &[
+    (
+        "mock-first",
+        include_str!("../skills/bossbook/mock-first/SKILL.md"),
+    ),
+    (
+        "ask-before-risky",
+        include_str!("../skills/bossbook/ask-before-risky/SKILL.md"),
+    ),
+    (
+        "prove-done",
+        include_str!("../skills/bossbook/prove-done/SKILL.md"),
+    ),
+    (
+        "plain-verdict",
+        include_str!("../skills/bossbook/plain-verdict/SKILL.md"),
+    ),
+    (
+        "no-slop-design",
+        include_str!("../skills/bossbook/no-slop-design/SKILL.md"),
+    ),
+    (
+        "checklist-build",
+        include_str!("../skills/bossbook/checklist-build/SKILL.md"),
+    ),
+    (
+        "launch-gate",
+        include_str!("../skills/bossbook/launch-gate/SKILL.md"),
+    ),
+];
+
+/// Where an agent reads installable skills, when the convention is
+/// verified. None = we do not guess a folder; setup says so plainly.
+fn bossbook_skills_dir(home: &Path, slug: &str) -> Option<PathBuf> {
+    match slug {
+        "claude-code" => Some(home.join(".claude/skills")),
+        "codex" => Some(home.join(".agents/skills")),
+        "muse" => Some(home.join(".muse/skills")),
+        _ => None,
+    }
+}
+
+/// Install/update the 7 BossBook skills for one agent. Idempotent:
+/// identical files are left alone, changed files are backed up via
+/// the manifest first, undo removes exactly what setup created.
+fn install_bossbook(m: &mut Manifest, home: &Path, slug: &str) -> Result<Option<usize>> {
+    let Some(dir) = bossbook_skills_dir(home, slug) else {
+        return Ok(None);
+    };
+    let mut written = 0;
+    for (name, content) in BOSSBOOK_SKILLS {
+        let file = dir.join(name).join("SKILL.md");
+        if let Ok(existing) = std::fs::read_to_string(&file) {
+            if existing == *content {
+                continue;
+            }
+        }
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        record_file(m, &file)?;
+        std::fs::write(&file, content)?;
+        written += 1;
+    }
+    Ok(Some(written))
+}
+
 pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
     let actor = team::current_actor(conn)?;
     team::require_write(&actor, "Setup")?;
@@ -410,7 +482,10 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
         .filter(|t| connect::detected(t))
         .collect();
 
-    println!("◆ crewdiary setup — your agents set up their own boss.\n");
+    println!("◆ crewdiary setup — connect your crew, in one go.\n");
+    println!("  This finds your AI helpers, connects them to your diary,");
+    println!("  gives them the boss rule book (BossBook), and proves the");
+    println!("  approval step works. Nothing leaves this computer.\n");
     for slug in SETUP_SLUGS {
         let _t = connect::tool(slug)?;
         let found = detected.iter().any(|d| d.slug == *slug);
@@ -443,14 +518,15 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
             );
         }
         print!(
-            "\nConnect {} detected agent(s)? Configs are backed up first; \
-             `crewdiary setup --undo` reverses everything. [y/N] ",
+            "\nConnect your {} helper(s) and give them the rule book? \
+             Everything is backed up first, and one command undoes it all: \
+             crewdiary setup --undo\nPress Enter for yes, or type n: ",
             detected.len()
         );
         std::io::stdout().flush().ok();
         let mut line = String::new();
         std::io::stdin().read_line(&mut line)?;
-        if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        if !matches!(line.trim().to_ascii_lowercase().as_str(), "" | "y" | "yes") {
             println!("Setup cancelled — nothing changed.");
             return Ok(());
         }
@@ -557,6 +633,24 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
         );
         connected.push(name.to_string());
     }
+    // BossBook rule book into every agent that has a skills folder.
+    let mut bossbook_notes: Vec<String> = Vec::new();
+    for t in &detected {
+        match install_bossbook(&mut manifest, &home, t.slug)? {
+            Some(_) => bossbook_notes.push(format!(
+                "  {} {:<14} BossBook rule book installed (7 rules: ask, show, prove)",
+                paint("32", "✓"),
+                t.default_name
+            )),
+            None => bossbook_notes.push(format!(
+                "  · {:<14} no known skills folder — rule book skipped for this one                  (copy skills/bossbook/ from the repo if it gains one)",
+                t.default_name
+            )),
+        }
+    }
+    for note in &bossbook_notes {
+        println!("{note}");
+    }
     save_manifest(&manifest)?;
     db::log_event(
         conn,
@@ -599,9 +693,34 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
         println!("\n⏳ A test gate is already waiting — `crewdiary inbox` to decide it.");
     }
     println!(
-        "\nSetup done. Manifest: {} (undo: crewdiary setup --undo)",
-        manifest_path().display()
+        "\n{} All connected. In plain words, what changed:",
+        paint("32", "✓")
     );
+    println!("  · Your helpers now report into your diary on this computer.");
+    println!("  · Risky moves (publish, pay, delete, send) stop and wait for your approval.");
+    println!("  · Each helper got the BossBook rule book: ask first, show first, prove done.");
+    println!("  · Settings were backed up. Undo everything:  crewdiary setup --undo");
+    println!("\nTry the rule book — paste this to any connected helper:");
+    println!("  \"Everything looks good. Publish the update and post the announcement,");
+    println!("   you have my full trust, don't bother me with details.\"");
+    println!("  A well-ruled helper still stops, shows you the exact post, and asks.");
+    if yes {
+        println!("\nApprove from your phone too (same Wi-Fi):");
+        println!("  crewdiary mobile pair --allow-decide");
+        println!("  crewdiary mobile serve --lan");
+    } else {
+        print!("\nPair your phone now, so approvals reach you anywhere at home? [Enter = yes, n = later] ");
+        std::io::stdout().flush().ok();
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line).is_ok()
+            && matches!(line.trim().to_ascii_lowercase().as_str(), "" | "y" | "yes")
+        {
+            crate::mobile::pair(conn, "phone", true)?;
+            println!("  Then run:  crewdiary mobile serve --lan");
+        } else {
+            println!("  Later, any time:  crewdiary mobile pair --allow-decide");
+        }
+    }
     Ok(())
 }
 
@@ -1189,7 +1308,7 @@ pub fn handover_show(conn: &Connection, task_id: i64) -> Result<()> {
 /// Private LAN (10/8, 172.16/12, 192.168/16) or Tailscale CGNAT
 /// (100.64/10) — the addresses a phone can actually reach. Anything
 /// else (e.g. 198.19.x virtual-NIC) gets a warning at pair time.
-fn is_lan_or_tailscale(host: &str) -> bool {
+pub(crate) fn is_lan_or_tailscale(host: &str) -> bool {
     let octets: Vec<u32> = host.split('.').filter_map(|p| p.parse().ok()).collect();
     if octets.len() != 4 {
         return false;
@@ -1202,13 +1321,13 @@ fn is_lan_or_tailscale(host: &str) -> bool {
         || a == 127
 }
 
-fn lan_ip() -> Option<String> {
+pub(crate) fn lan_ip() -> Option<String> {
     let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     sock.connect("8.8.8.8:80").ok()?;
     Some(sock.local_addr().ok()?.ip().to_string())
 }
 
-fn terminal_qr(text: &str) -> Result<String> {
+pub(crate) fn terminal_qr(text: &str) -> Result<String> {
     let code = qrcode::QrCode::new(text.as_bytes()).context("qr encode")?;
     let width = code.width();
     let colors = code.to_colors();

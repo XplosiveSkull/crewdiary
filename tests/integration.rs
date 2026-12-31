@@ -1372,7 +1372,8 @@ fn hook_run(home: &PathBuf, source: &str, payload: &str, extra: &[&str]) -> std:
 }
 
 fn wait_gate_decision(home: &PathBuf) -> i64 {
-    for _ in 0..50 {
+    // Generous: debug binary startup is slow under parallel test load.
+    for _ in 0..200 {
         let inbox = ok(home, &["inbox", "--json"]);
         if let Some(pos) = inbox.find("\"id\"") {
             let digits: String = inbox[pos..]
@@ -1621,6 +1622,27 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
     assert!(fake.join(".claude/settings.json.crewdiary-bak").exists());
     assert!(fake.join(".claude/CLAUDE.md").exists());
     assert!(fake.join(".codex/hooks.json").exists());
+    // BossBook rule book installed into both agents' skills folders.
+    for skill in [
+        "mock-first",
+        "ask-before-risky",
+        "prove-done",
+        "plain-verdict",
+        "no-slop-design",
+        "checklist-build",
+        "launch-gate",
+    ] {
+        let f = fake.join(format!(".claude/skills/{skill}/SKILL.md"));
+        assert!(f.exists(), "missing {f:?}");
+        assert!(std::fs::read_to_string(&f)
+            .unwrap()
+            .contains(&format!("name: {skill}")));
+        assert!(fake
+            .join(format!(".agents/skills/{skill}/SKILL.md"))
+            .exists());
+    }
+    assert!(text.contains("BossBook rule book installed"), "{text}");
+    assert!(text.contains("mobile pair --allow-decide"), "{text}");
     assert!(h.join("setup-manifest.json").exists());
     assert!(h.join("tokens/claude-code").exists());
     // Second run idempotent: one hook entry, no duplicate block.
@@ -1651,6 +1673,8 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
         original
     );
     assert!(!fake.join(".claude/CLAUDE.md").exists());
+    assert!(!fake.join(".claude/skills/mock-first/SKILL.md").exists());
+    assert!(!fake.join(".agents/skills/prove-done/SKILL.md").exists());
     assert!(!h.join("setup-manifest.json").exists());
     let claim = run_env(
         &h,
@@ -1944,4 +1968,274 @@ fn broken_pipe_does_not_panic() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!stderr.contains("panicked"), "stderr: {stderr}");
     assert!(!stderr.contains("Broken pipe"), "stderr: {stderr}");
+}
+
+#[test]
+fn phone_verdict_approve_reject_reportonly_revoked_expired() {
+    let h = home("phone-verdict");
+    ok(&h, &["agent", "add", "crew"]);
+    let d1 = ok(
+        &h,
+        &[
+            "log",
+            "decision",
+            "--agent",
+            "crew",
+            "--title",
+            "Publish v1?",
+            "--context",
+            "Proof: tests green.",
+            "--urgency",
+            "high",
+        ],
+    );
+    let d2 = ok(
+        &h,
+        &[
+            "log",
+            "decision",
+            "--agent",
+            "crew",
+            "--title",
+            "Delete drafts?",
+            "--context",
+            "12 old drafts.",
+            "--urgency",
+            "normal",
+        ],
+    );
+    let id_of = |s: &str| -> i64 {
+        s.trim()
+            .trim_start_matches('#')
+            .split_whitespace()
+            .next()
+            .and_then(|t| t.trim_matches(|c: char| !c.is_ascii_digit()).parse().ok())
+            .unwrap_or_else(|| panic!("no decision id in: {s}"))
+    };
+    let (id1, id2) = (id_of(&d1), id_of(&d2));
+
+    // Verdict phone.
+    let pair = ok(
+        &h,
+        &["mobile", "pair", "--label", "bossphone", "--allow-decide"],
+    );
+    assert!(pair.contains("DECIDE"), "{pair}");
+    let code = pair
+        .lines()
+        .find(|l| l.contains("Your code:"))
+        .and_then(|l| {
+            l.split_whitespace()
+                .find(|w| w.len() == 6 && w.chars().all(|c| c.is_ascii_digit()))
+        })
+        .unwrap()
+        .to_string();
+    let port = 18880 + (std::process::id() % 90) as u16;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
+        .args(["mobile", "serve", "--port", &port.to_string()])
+        .env("CREWDIARY_HOME", &h)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let post = |path: &str, cookie: Option<&str>, body: &str| {
+        let c = cookie
+            .map(|t| format!("Cookie: cd_device={t}\r\n"))
+            .unwrap_or_default();
+        http(
+            port,
+            &format!(
+                "POST {path} HTTP/1.1\r\nHost: x\r\n{c}Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            ),
+        )
+    };
+    let r = post("/pair", None, &format!("code={code}"));
+    let cookie = r
+        .split("cd_device=")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    // Verdict-first page: cards with context + big actions.
+    let r = http(
+        port,
+        &format!("GET / HTTP/1.1\r\nHost: x\r\nCookie: cd_device={cookie}\r\n\r\n"),
+    );
+    assert!(r.contains("Waiting on you (2)"), "{r}");
+    assert!(
+        r.contains("Publish v1?") && r.contains("Proof: tests green."),
+        "{r}"
+    );
+    assert!(r.contains("✓ Approve") && r.contains("✕ Reject"), "{r}");
+    // Approve #1, reject #2; result redirects carry the verdict.
+    let r = post(
+        "/api/decide",
+        Some(&cookie),
+        &format!("id={id1}&action=approve"),
+    );
+    assert!(r.contains("303") && r.contains("decided=approved"), "{r}");
+    let r = post(
+        "/api/decide",
+        Some(&cookie),
+        &format!("id={id2}&action=reject"),
+    );
+    assert!(r.contains("303") && r.contains("decided=rejected"), "{r}");
+    // Double-decide refused.
+    let r = post(
+        "/api/decide",
+        Some(&cookie),
+        &format!("id={id1}&action=reject"),
+    );
+    assert!(r.contains("409"), "{r}");
+    // All-clear + result banner.
+    let r = http(
+        port,
+        &format!(
+            "GET /?decided=approved&id={id1} HTTP/1.1\r\nHost: x\r\nCookie: cd_device={cookie}\r\n\r\n"
+        ),
+    );
+    assert!(r.contains("All clear"), "{r}");
+    assert!(r.contains("recorded in the diary"), "{r}");
+    // Diary history shows phone as decider.
+    let hist = ok(&h, &["inbox", "--history"]);
+    assert!(
+        hist.contains("approved") && hist.contains("rejected"),
+        "{hist}"
+    );
+    // Revoked device fails.
+    ok(&h, &["mobile", "revoke", "1"]);
+    let r = http(
+        port,
+        &format!("GET /api/brief.json HTTP/1.1\r\nHost: x\r\nCookie: cd_device={cookie}\r\n\r\n"),
+    );
+    assert!(r.contains("401"), "revoked phone must fail: {r}");
+    child.kill().unwrap();
+    let _ = child.wait();
+
+    // Expired code fails: pair, then age the code in the DB.
+    let pair = ok(&h, &["mobile", "pair", "--label", "latephone"]);
+    let code = pair
+        .lines()
+        .find(|l| l.contains("Your code:"))
+        .and_then(|l| {
+            l.split_whitespace()
+                .find(|w| w.len() == 6 && w.chars().all(|c| c.is_ascii_digit()))
+        })
+        .unwrap()
+        .to_string();
+    let db = h.join("crewdiary.db");
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"UPDATE pairing_codes SET expires_at='2000-01-01 00:00:00' WHERE used=0\"); c.commit()",
+            db.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let port2 = port + 1;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
+        .args(["mobile", "serve", "--port", &port2.to_string()])
+        .env("CREWDIARY_HOME", &h)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let body = format!("code={code}");
+    let r = http(
+        port2,
+        &format!(
+            "POST /pair HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    );
+    assert!(r.contains("401") && r.contains("expired"), "{r}");
+    child.kill().unwrap();
+    let _ = child.wait();
+}
+
+#[test]
+fn hands_risky_action_waits_for_inbox_verdict() {
+    let h = home("hands-inbox");
+    // Hands run in background: Pay must stop in the Decision Inbox.
+    let child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
+        .args([
+            "hands",
+            "run",
+            "click Add to cart then click Pay now",
+            "--timeout",
+            "30",
+        ])
+        .env("CREWDIARY_HOME", &h)
+        .env("NO_COLOR", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Wait for the decision to appear, then approve as the boss.
+    let mut id = String::new();
+    for _ in 0..50 {
+        let inbox = ok(&h, &["inbox"]);
+        if inbox.contains("Hands:") {
+            id = inbox
+                .split('#')
+                .nth(1)
+                .and_then(|t| t.split_whitespace().next())
+                .unwrap_or("")
+                .trim_matches(|c: char| !c.is_ascii_digit())
+                .to_string();
+            if !id.is_empty() {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(!id.is_empty(), "hands decision never reached the inbox");
+    ok(&h, &["decide", &id, "approve"]);
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(out.status.success(), "hands run failed: {text}");
+    assert!(text.contains("Pay now") && text.contains("Done"), "{text}");
+    // Diary recorded it.
+    let hist = ok(&h, &["inbox", "--history"]);
+    assert!(
+        hist.contains("Hands:") && hist.contains("approved"),
+        "{hist}"
+    );
+    // Rejection blocks: second run, boss says no.
+    let child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
+        .args(["hands", "run", "click Delete account", "--timeout", "30"])
+        .env("CREWDIARY_HOME", &h)
+        .env("NO_COLOR", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut id2 = String::new();
+    for _ in 0..50 {
+        let inbox = ok(&h, &["inbox"]);
+        if inbox.contains("Delete account") {
+            id2 = inbox
+                .split('#')
+                .nth(1)
+                .and_then(|t| t.split_whitespace().next())
+                .unwrap_or("")
+                .trim_matches(|c: char| !c.is_ascii_digit())
+                .to_string();
+            if !id2.is_empty() {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    assert!(!id2.is_empty());
+    ok(&h, &["decide", &id2, "reject"]);
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success(), "rejected hands action must not run");
 }

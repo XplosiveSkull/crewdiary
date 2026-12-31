@@ -8,6 +8,7 @@ mod demo;
 mod dump;
 mod engine;
 mod features;
+mod hands;
 mod hook;
 mod html;
 mod journal;
@@ -296,11 +297,47 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<PairAction>,
     },
+    /// Hands that ask the boss: click/type, risky moves wait for your verdict
+    Hands {
+        #[command(subcommand)]
+        action: HandsAction,
+    },
     /// Demo data so the first run feels alive
     Demo {
         #[command(subcommand)]
         action: DemoAction,
     },
+}
+
+#[derive(Subcommand)]
+enum HandsAction {
+    /// Do something in an app, e.g. hands run "click Add to cart then click Pay now"
+    /// (mock desktop in v0.14; risky moves stop in your Decision Inbox)
+    Run {
+        /// Plain-words instruction, in quotes
+        instruction: String,
+        /// Ask right here in the terminal instead of the Decision Inbox
+        #[arg(long)]
+        ask_here: bool,
+        /// Seconds to wait for your verdict before blocking (fail-closed)
+        #[arg(long, default_value_t = 240)]
+        timeout: u64,
+    },
+    /// Guided demo: safe steps run, Pay stops for your verdict
+    Demo {
+        #[arg(long)]
+        ask_here: bool,
+    },
+    /// Show the mock desktop hands can see
+    Apps,
+    /// Emergency stop: hands refuses to act
+    Kill,
+    /// Resume after kill
+    Unkill,
+    /// Append-only hands audit ledger
+    Audit,
+    /// Hands health check + honest limits
+    Doctor,
 }
 
 #[derive(Subcommand)]
@@ -2178,6 +2215,37 @@ fn run() -> Result<ExitCode> {
         Cmd::App { port, no_open } => app::run(&conn, port, no_open)?,
         Cmd::SetupPrompt => setup::print_setup_prompt(),
         Cmd::Setup { yes, undo } => setup::setup(&conn, yes, undo)?,
+        Cmd::Hands { action } => {
+            let code = match action {
+                HandsAction::Run {
+                    instruction,
+                    ask_here,
+                    timeout,
+                } => hands::run(&instruction, ask_here, timeout)?,
+                HandsAction::Demo { ask_here } => hands::demo(ask_here)?,
+                HandsAction::Apps => {
+                    hands::apps();
+                    0
+                }
+                HandsAction::Kill => {
+                    hands::kill(true)?;
+                    0
+                }
+                HandsAction::Unkill => {
+                    hands::kill(false)?;
+                    0
+                }
+                HandsAction::Audit => {
+                    hands::audit_tail();
+                    0
+                }
+                HandsAction::Doctor => {
+                    hands::doctor();
+                    0
+                }
+            };
+            return Ok(ExitCode::from(code as u8));
+        }
         Cmd::Pair {
             label,
             scope,

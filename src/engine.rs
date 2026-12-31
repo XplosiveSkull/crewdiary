@@ -396,9 +396,9 @@ pub fn backup_zip(conn: &Connection, path: &std::path::Path) -> Result<u64> {
 }
 
 // ---------------- Report card PNG ----------------
-const SERIF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/InstrumentSerif-Regular.ttf"));
-const SANS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-Regular.ttf"));
-const SANS_B: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-SemiBold.ttf"));
+const SERIF: &[u8] = include_bytes!("../assets/fonts/InstrumentSerif-Regular.ttf");
+const SANS: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+const SANS_B: &[u8] = include_bytes!("../assets/fonts/Geist-SemiBold.ttf");
 
 pub fn report_card_png(conn: &Connection) -> Result<Vec<u8>> {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};

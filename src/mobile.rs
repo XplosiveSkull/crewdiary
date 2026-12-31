@@ -10,7 +10,7 @@
 //! notifications while open). True APNs/FCM push needs a hosted relay
 //! — documented in docs/MOBILE.md, off by default, not built in.
 
-use crate::{brief, db, paint};
+use crate::{brief, db, paint, setup};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
@@ -27,12 +27,13 @@ pub fn pair(conn: &Connection, label: &str, allow_decide: bool) -> Result<()> {
     );
     let expires = db::now_local() + chrono::Duration::minutes(5);
     conn.execute(
-        "INSERT INTO pairing_codes(code_hash,label,can_decide,expires_at,created_at)
-         VALUES(?1,?2,?3,?4,?5)",
+        "INSERT INTO pairing_codes(code_hash,label,can_decide,scope,expires_at,created_at)
+         VALUES(?1,?2,?3,?4,?5,?6)",
         params![
             db::sha256_hex(code.as_bytes()),
             label,
             allow_decide as i64,
+            if allow_decide { "decide" } else { "report" },
             db::ts(expires),
             db::ts(db::now_local())
         ],
@@ -44,23 +45,41 @@ pub fn pair(conn: &Connection, label: &str, allow_decide: bool) -> Result<()> {
         None,
         serde_json::json!({"label": label, "can_decide": allow_decide}),
     )?;
+    let host = setup::lan_ip().unwrap_or_else(|| "127.0.0.1".into());
+    let url = format!("http://{host}:7880/?code={code}");
     println!(
-        "{} pairing code for '{}':  {}",
+        "{} Pair '{}' — scan with your phone:",
         paint("32", "📱"),
-        label,
-        code
+        label
     );
+    match setup::terminal_qr(&url) {
+        Ok(qr) => print!("\n{qr}"),
+        Err(_) => println!("  (QR unavailable — use the URL + code below)"),
+    }
+    println!("  URL:  {url}");
+    if !setup::is_lan_or_tailscale(&host) {
+        println!(
+            "  ⚠ That address may not open on your phone. Keep phone and computer \
+             on the same Wi-Fi; if the page does not open, ask your agent to \
+             find this computer's Wi-Fi address and use it with the same code."
+        );
+    }
+    println!("  Your code:  {code}   (works for 5 minutes, once)");
     println!(
-        "  Valid 5 minutes, single use. Phone access: {}",
+        "  Phone access: {}",
         if allow_decide {
-            "read + DECIDE"
+            "read + DECIDE (approve/reject from the phone)"
         } else {
-            "read-only (safest)"
+            "report-only (safest) — re-pair with --allow-decide for phone verdicts"
         }
     );
-    println!("  1) crewdiary mobile serve --lan      (same Wi-Fi as phone)");
-    println!("  2) Open the printed URL on the phone, enter the code.");
-    println!("  3) Browser menu → Add to Home Screen (installs the PWA).");
+    println!("  1) Keep your phone on the same Wi-Fi as this computer.");
+    println!("  2) On this computer, run:  crewdiary mobile serve --lan");
+    println!("  3) Scan the QR above with your phone camera. Done.");
+    println!("  Tip: browser menu → Add to Home Screen, so it feels like an app.");
+    println!(
+        "  Private by design: phone talks straight to this computer, nothing goes to a cloud."
+    );
     Ok(())
 }
 
@@ -124,7 +143,7 @@ pub fn revoke(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-struct Device {
+pub(crate) struct Device {
     id: i64,
     can_decide: bool,
 }
@@ -226,6 +245,18 @@ button.ok{{background:#1e9e4a;color:#fff}}button.no{{background:#e03224;color:#f
 input{{font-size:28px;letter-spacing:.3em;text-align:center;width:100%;padding:14px;border-radius:14px;border:0}}
 .pill{{display:inline-block;padding:2px 10px;border-radius:999px;background:transparent;border:1.5px solid #ff9f0a;color:#ff9f0a;font-size:12px;font-weight:700}}
 li{{margin:8px 0}}
+.section{{margin:22px 4px 4px}}
+.verdict-card{{padding:20px}}
+.vtitle{{font-size:22px;text-transform:none;letter-spacing:0;line-height:1.25;margin:10px 0 8px;opacity:1}}
+.ctx{{font-size:16px;line-height:1.5;opacity:.92;white-space:pre-wrap}}
+.meta{{margin:0;font-size:13px;opacity:.85}}
+form.verdict{{display:flex;gap:12px;margin-top:18px}}
+form.verdict button{{flex:1;min-height:60px;font-size:18px;border-radius:16px}}
+.result{{border-radius:16px;padding:16px;margin:14px 0;font-weight:700;font-size:16px}}
+.result.ok{{background:rgba(30,158,74,.18);border:1px solid #1e9e4a}}
+.result.no{{background:rgba(224,50,36,.16);border:1px solid #e03224}}
+.allclear{{text-align:center;padding:28px 20px}}
+.allclear .big{{color:#1e9e4a}}
 @media(max-width:380px){{h1{{font-size:24px}}.big{{font-size:36px}}}}
 </style></head><body>{body}
 <script>if('serviceWorker' in navigator){{navigator.serviceWorker.register('/sw.js')}}
@@ -250,29 +281,106 @@ fn pair_page(msg: &str) -> String {
     ))
 }
 
-fn brief_page(conn: &Connection, device: &Device) -> Result<String> {
+/// Phone verdict: the human boss decides from a paired phone.
+/// Report-only devices are refused here (not just hidden in UI) —
+/// agents have no path to this function at all.
+pub fn decide_from_phone(
+    conn: &Connection,
+    device: &Device,
+    id: i64,
+    action: &str,
+) -> Result<&'static str> {
+    if !device.can_decide {
+        bail!("this phone is report-only (pair with --allow-decide to decide)");
+    }
+    let status = match action {
+        "approve" => "approved",
+        "reject" => "rejected",
+        _ => bail!("bad decide request"),
+    };
+    if id == 0 {
+        bail!("bad decide request");
+    }
+    let n = conn.execute(
+        "UPDATE decisions SET status=?1, decided_at=?2, decided_by=?3
+         WHERE id=?4 AND status='pending'",
+        params![
+            status,
+            db::ts(db::now_local()),
+            format!("phone#{}", device.id),
+            id
+        ],
+    )?;
+    if n == 0 {
+        bail!("already decided");
+    }
+    db::log_event(
+        conn,
+        "decision_decided",
+        None,
+        None,
+        serde_json::json!({"decision_id": id, "status": status,
+                           "actor": format!("phone#{}", device.id), "via": "phone"}),
+    )?;
+    Ok(status)
+}
+
+fn brief_page_result(
+    conn: &Connection,
+    device: &Device,
+    result: Option<(&str, i64)>,
+) -> Result<String> {
     let b = brief::build(conn)?;
+    let banner = match result {
+        Some(("approved", id)) => format!(
+            "<div class=\"result ok\">✓ Approved — decision #{id} recorded in the diary.</div>"
+        ),
+        Some(("rejected", id)) => format!(
+            "<div class=\"result no\">✕ Rejected — decision #{id} recorded in the diary.</div>"
+        ),
+        _ => String::new(),
+    };
     let mut waiting = String::new();
     if b.waiting.is_empty() {
-        waiting.push_str("<li>All clear — nothing waiting on you.</li>");
+        waiting.push_str(
+            "<div class=\"card allclear\"><div class=\"big\">✓</div>\
+             <h2>All clear</h2><p class=\"mut\">Nothing waiting on you. \
+             Your crew is working; risky moves will stop here for your verdict.</p></div>",
+        );
     }
     for d in &b.waiting {
+        let options = if d.options.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<p class=\"mut\">Options: {}</p>",
+                esc(&d.options.join(" · "))
+            )
+        };
+        let actions = if device.can_decide {
+            format!(
+                "<form method=\"POST\" action=\"/api/decide\" class=\"verdict\">\
+                 <input type=\"hidden\" name=\"id\" value=\"{}\">\
+                 <button class=\"ok\" name=\"action\" value=\"approve\">✓ Approve</button>\
+                 <button class=\"no\" name=\"action\" value=\"reject\">✕ Reject</button></form>",
+                d.id
+            )
+        } else {
+            "<p class=\"mut\">Report-only phone — decide on your computer, \
+             or re-pair with --allow-decide.</p>"
+                .to_string()
+        };
         waiting.push_str(&format!(
-            "<li><span class=\"pill\">{}</span> <b>{}</b> — {}{}</li>",
+            "<div class=\"card verdict-card\">\
+             <p class=\"meta\"><span class=\"pill\">{}</span> {} · waiting {}</p>\
+             <h2 class=\"vtitle\">{}</h2><p class=\"ctx\">{}</p>{}{}</div>",
             esc(&d.urgency),
             esc(&d.agent),
+            esc(&d.waiting),
             esc(&d.title),
-            if device.can_decide {
-                format!(
-                    " <form method=\"POST\" action=\"/api/decide\" style=\"display:inline\">\
-                     <input type=\"hidden\" name=\"id\" value=\"{}\">\
-                     <button class=\"ok\" name=\"action\" value=\"approve\">Approve</button> \
-                     <button class=\"no\" name=\"action\" value=\"reject\">Reject</button></form>",
-                    d.id
-                )
-            } else {
-                String::new()
-            }
+            esc(&d.context),
+            options,
+            actions
         ));
     }
     let mut today = String::new();
@@ -296,25 +404,26 @@ fn brief_page(conn: &Connection, device: &Device) -> Result<String> {
         ));
     }
     Ok(page(&format!(
-        r##"<p class="mut">{}</p><h1>{}</h1>
+        r##"<p class="mut">{}</p><h1>{}</h1>{}
+<h2 class="section">Waiting on you ({})</h2>{}
 <div class="card"><div class="big">{}<span style="font-size:18px">/100</span></div>
-<p class="mut">Day score · {} day streak · {} waiting</p></div>
-<div class="card"><h2>Waiting on you</h2><ul>{}</ul></div>
+<p class="mut">Day score · {} day streak</p></div>
 <div class="card"><h2>Today</h2><ul>{}</ul></div>
 <div class="card"><h2>Crew</h2><ul>{}</ul></div>
-<p class="mut">Read-only phone{} · refreshes on open · Add to Home Screen to install.</p>"##,
+<p class="mut">{} phone · LAN/Tailscale only, no cloud · Add to Home Screen to install.</p>"##,
         esc(&b.date),
         esc(&b.greeting),
-        b.score,
-        b.streak_days,
+        banner,
         b.waiting.len(),
         waiting,
+        b.score,
+        b.streak_days,
         today,
         boss,
         if device.can_decide {
-            " + decide enabled"
+            "Verdict"
         } else {
-            ""
+            "Report-only"
         }
     )))
 }
@@ -387,13 +496,9 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let mut parts = req.split_whitespace();
                 let method = parts.next().unwrap_or("GET").to_string();
-                let path = parts
-                    .next()
-                    .unwrap_or("/")
-                    .split('?')
-                    .next()
-                    .unwrap_or("/")
-                    .to_string();
+                let raw_path = parts.next().unwrap_or("/").to_string();
+                let path = raw_path.split('?').next().unwrap_or("/").to_string();
+                let query = raw_path.split('?').nth(1).unwrap_or("").to_string();
                 let body = req
                     .split_once("\r\n\r\n")
                     .map(|(_, b)| b.to_string())
@@ -428,7 +533,26 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
                         respond(&mut stream, "200 OK", "text/javascript", SW, None)
                     }
                     ("GET", "/") => match &device {
-                        Some(d) => match brief_page(&conn, d) {
+                        Some(d) => match brief_page_result(
+                            &conn,
+                            d,
+                            match (
+                                form_field(&query, "decided"),
+                                form_field(&query, "id").and_then(|v| v.parse::<i64>().ok()),
+                            ) {
+                                (Some(st), Some(id)) if st == "approved" || st == "rejected" => {
+                                    Some((
+                                        if st == "approved" {
+                                            "approved"
+                                        } else {
+                                            "rejected"
+                                        },
+                                        id,
+                                    ))
+                                }
+                                _ => None,
+                            },
+                        ) {
                             Ok(html) => respond(
                                 &mut stream,
                                 "200 OK",
@@ -517,63 +641,28 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
                         ),
                     },
                     ("POST", "/api/decide") => match &device {
-                        Some(d) if d.can_decide => {
+                        Some(d) => {
                             let id: i64 = form_field(&body, "id")
                                 .and_then(|v| v.parse().ok())
                                 .unwrap_or(0);
                             let action = form_field(&body, "action").unwrap_or_default();
-                            let status = match action.as_str() {
-                                "approve" => "approved",
-                                "reject" => "rejected",
-                                _ => "",
-                            };
-                            if status.is_empty() || id == 0 {
-                                respond(
-                                    &mut stream,
-                                    "400 Bad Request",
-                                    "text/plain",
-                                    "bad decide request",
-                                    None,
-                                );
-                            } else {
-                                let n = conn.execute(
-                                    "UPDATE decisions SET status=?1, decided_at=?2, decided_by=?3
-                                     WHERE id=?4 AND status='pending'",
-                                    params![status, db::ts(db::now_local()), format!("phone#{}", d.id), id],
-                                ).unwrap_or(0);
-                                if n == 1 {
-                                    let _ = db::log_event(
-                                        &conn,
-                                        "decision_decided",
-                                        None,
-                                        None,
-                                        serde_json::json!({"decision_id": id, "status": status, "actor": format!("phone#{}", d.id)}),
-                                    );
-                                    respond(
-                                        &mut stream,
-                                        "303 See Other",
-                                        "text/plain",
-                                        "decided",
-                                        None,
-                                    );
-                                } else {
-                                    respond(
-                                        &mut stream,
-                                        "409 Conflict",
-                                        "text/plain",
-                                        "already decided",
-                                        None,
-                                    );
+                            match decide_from_phone(&conn, d, id, &action) {
+                                Ok(status) => {
+                                    respond_loc(&mut stream, &format!("/?decided={status}&id={id}"))
+                                }
+                                Err(e) => {
+                                    let msg = format!("{e:#}");
+                                    let code = if msg.contains("report-only") {
+                                        "403 Forbidden"
+                                    } else if msg.contains("already decided") {
+                                        "409 Conflict"
+                                    } else {
+                                        "400 Bad Request"
+                                    };
+                                    respond(&mut stream, code, "text/plain", &msg, None);
                                 }
                             }
                         }
-                        Some(_) => respond(
-                            &mut stream,
-                            "403 Forbidden",
-                            "text/plain",
-                            "this phone is read-only (pair with --allow-decide to decide)",
-                            None,
-                        ),
                         None => respond(
                             &mut stream,
                             "401 Unauthorized",
@@ -605,6 +694,13 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
+}
+
+fn respond_loc(stream: &mut std::net::TcpStream, location: &str) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 303 See Other\r\nLocation: {location}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    );
 }
 
 fn respond(

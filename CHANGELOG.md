@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 — Phone verdict, BossBook in setup, hands, one-command install
+- Phone verdict first-class: verdict-first phone screen (big plain-language cards with context, one-tap Approve/Reject, result + all-clear states), QR pairing with plain steps, report-only default, hashed single-use codes, revoke. LAN/Tailscale only — no cloud push relay.
+- Single-touch onboarding: `crewdiary setup` connects every detected agent (gate hooks where supported), installs the BossBook rule book (7 skills, embedded in the binary) into Claude Code/Codex/Muse skills folders, proves the gate with a test decision, offers phone pairing, prints a plain-words summary; one undo reverses everything. Idempotent.
+- `crewdiary hands` (tappra merged, one repo one crate): click/type with risky verbs stopping in the Decision Inbox (CLI or phone verdict), deny-list, kill switch, audit ledger. Honest limit: mock desktop + offline planner; real desktop driver not wired yet.
+- Easy install: npm wrapper (`npx crewdiary setup`, downloads the ready-made binary), GitHub Release binaries for Windows/macOS/Linux with checksums, download-mode install scripts. Unsigned for now (SmartScreen/macOS warnings possible).
+
 ## 0.13.3 — Logo/icons fix, full audit, credits
 - App rail logo + favicon now use the exact locked CD mark (no crooked embedded copy, no crop/stretch); icon-library brand SVG synced byte-identical; one icon-size grid across nav, agent tiles, search and buttons; emoji glyphs removed; boss avatar is a user icon; mobile Standing Orders order fixed.
 - Full codebase bug sweep + audit: tests, clippy, security and privacy checks (see release notes).
