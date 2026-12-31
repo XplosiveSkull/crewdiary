@@ -8,7 +8,7 @@ description = "The crew's diary: local-first planner, decision inbox and auto-jo
 readme = "README.md"
 repository = "https://github.com/XplosiveSkull/crewdiary"
 keywords = ["ai-agents", "journal", "planner", "cli", "local-first"]
-exclude = ["docs/*.svg"]
+exclude = ["docs/*.svg", "**/__pycache__/**"]
 categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
