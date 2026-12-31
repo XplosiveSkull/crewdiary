@@ -15,6 +15,19 @@ Risky moves stop and wait for your verdict. You approve or reject in one screen 
 
 <p align="center"><b>Install:</b> <code>cargo install crewdiary</code> · <a href="https://crates.io/crates/crewdiary">crates.io</a> · <a href="https://github.com/XplosiveSkull/crewdiary">GitHub</a></p>
 
+## Two doors in
+
+**Door 1 — just the rules.** [BossBook](skills/bossbook/README.md) is seven
+installable skills for non-coders who manage AI agents like a crew:
+mock first, ask before risky, prove done. No Rust needed —
+`npx skills add XplosiveSkull/crewdiary`, or copy the folders from
+[`skills/bossbook/`](skills/bossbook/README.md).
+
+**Door 2 — the full boss system.** `cargo install crewdiary` adds the
+diary and approval gate: agents report, risky actions wait for your
+verdict, every decision is remembered. BossBook is the rule book;
+crewdiary is where the verdicts live. **Ask. Show. Prove.**
+
 ## See it
 
 ![crewdiary demo — approve, reject, journal, planner, crew, report](https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/demo.svg)
