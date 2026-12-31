@@ -1,16 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="crewdiary logo">
   <title>crewdiary</title>
-  <desc>Bold white interlocked CD monogram with a blue crew dot on a dark glass rounded square. Crewdiary brand mark.</desc>
-  <rect x="72" y="72" width="880" height="880" rx="205" fill="#15171d" stroke="#262a34" stroke-width="5"/>
-  <!-- C -->
-  <path d="M 428 355 A 160 160 0 1 0 526 604" fill="none" stroke="#f4f6fa" stroke-width="100" stroke-linecap="butt"/>
-  <!-- D: stem, top bar and upper bowl -->
-  <path d="M 530 352 H 650 C 765 352 848 422 855 498 L 772 498 C 758 462 708 438 650 438 L 530 620 Z" fill="#f4f6fa"/>
-  <!-- D: lower bowl arc -->
-  <path d="M 500 672 H 650 C 740 672 812 622 840 548 L 752 532 C 728 564 692 588 650 588 H 585 Z" fill="#f4f6fa"/>
-  <!-- diagonal channel between C and D -->
-  <path d="M 490 700 L 625 560" stroke="#15171d" stroke-width="28" stroke-linecap="butt"/>
-  <!-- blue crew dot with dark halo -->
-  <circle cx="838" cy="512" r="68" fill="#15171d"/>
-  <circle cx="838" cy="512" r="44" fill="#2f8cff"/>
+  <desc>Bold white CD monogram with a blue crew dot on a dark rounded square. Crewdiary brand mark.</desc>
+  <rect x="72" y="72" width="880" height="880" rx="200" fill="#15171d" stroke="#262a34" stroke-width="5"/>
+  <g transform="translate(41 41) scale(0.92)">
+    <!-- C: circular arc, terminals symmetric about the horizontal axis -->
+    <path d="M 506 404 A 132 132 0 1 0 506 620" fill="none" stroke="#f4f6fa" stroke-width="105"/>
+    <!-- D: straight stem + semicircular bowl, even-odd counter -->
+    <path fill-rule="evenodd" fill="#f4f6fa" d="M 575 327 H 715 A 185 185 0 0 1 715 697 H 575 Z M 680 432 H 705 A 80 80 0 0 1 705 592 H 680 Z"/>
+    <!-- blue crew dot seated on the D bowl axis -->
+    <circle cx="888" cy="512" r="68" fill="#15171d"/>
+    <circle cx="888" cy="512" r="44" fill="#2f8cff"/>
+  </g>
 </svg>

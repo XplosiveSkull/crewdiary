@@ -48,7 +48,7 @@ fn decode(text: &str) -> Vec<u8> {
 
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
-    let out_root = PathBuf::from(env::var("OUT_DIR").expect("out dir")).join("assets");
+    let out_root = PathBuf::from(env::var("OUT_DIR").expect("out dir")).join("");
     for rel in ASSETS {
         let input = root.join(format!("{rel}.b64"));
         println!("cargo:rerun-if-changed={}", input.display());

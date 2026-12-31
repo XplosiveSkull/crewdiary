@@ -396,9 +396,9 @@ pub fn backup_zip(conn: &Connection, path: &std::path::Path) -> Result<u64> {
 }
 
 // ---------------- Report card PNG ----------------
-const SERIF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/InstrumentSerif-Regular.ttf"));
-const SANS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/Geist-Regular.ttf"));
-const SANS_B: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/Geist-SemiBold.ttf"));
+const SERIF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/InstrumentSerif-Regular.ttf"));
+const SANS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-Regular.ttf"));
+const SANS_B: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-SemiBold.ttf"));
 
 pub fn report_card_png(conn: &Connection) -> Result<Vec<u8>> {
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
@@ -446,12 +446,15 @@ pub fn report_card_png(conn: &Connection) -> Result<Vec<u8>> {
             cx += scaled.h_advance(gid);
         }
     };
-    let tz_name = db::setting(conn, "timezone").unwrap_or_else(|| "Asia/Kolkata".into());
-    let tz: chrono_tz::Tz = tz_name.parse().unwrap_or(chrono_tz::Asia::Kolkata);
-    let today = chrono::Utc::now()
-        .with_timezone(&tz)
-        .format("%A, %d %B %Y")
-        .to_string();
+    // No bundled locale: honour the user's saved timezone, else this machine's.
+    let today =
+        match db::setting(conn, "timezone").and_then(|name| name.parse::<chrono_tz::Tz>().ok()) {
+            Some(tz) => chrono::Utc::now()
+                .with_timezone(&tz)
+                .format("%A, %d %B %Y")
+                .to_string(),
+            None => chrono::Local::now().format("%A, %d %B %Y").to_string(),
+        };
     let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
     let waiting = count("SELECT COUNT(*) FROM decisions WHERE status='pending'");
     let approved = count("SELECT COUNT(*) FROM decisions WHERE status='approved'");

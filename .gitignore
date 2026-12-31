@@ -3,6 +3,3 @@
 *.db-wal
 *.db-shm
 brief.html
-.crewdiary/
-*.crate
-.DS_Store

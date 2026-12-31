@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.3 — Logo/icons fix, full audit, credits
+- App rail logo + favicon now use the exact locked CD mark (no crooked embedded copy, no crop/stretch); icon-library brand SVG synced byte-identical; one icon-size grid across nav, agent tiles, search and buttons; emoji glyphs removed; boss avatar is a user icon; mobile Standing Orders order fixed.
+- Full codebase bug sweep + audit: tests, clippy, security and privacy checks (see release notes).
+- Credits section added: created and maintained by XplosiveSkull.
+- Audit fix: report-card date no longer hardcodes a timezone (uses your saved timezone or this machine's); GitHub clone build fixed (base64 assets decode to the right path).
+
+## 0.13.2 — Repo polish: logo + README
+- Logo redrawn as clean geometry (symmetric C arc, straight D stem, dot seated on the bowl axis, optically centred); SVG + PNG assets regenerated consistently for app, README and crates.
+- README: centred badges, current status, contributing guide, stale demo text removed.
+
 ## 0.13.1 — Cross-links + screenshots (docs only)
 - README: crates.io + GitHub badges/links both ways, real-app screenshots and demo recording (generic demo data).
 - Cargo metadata: repository + homepage point to the GitHub repo.

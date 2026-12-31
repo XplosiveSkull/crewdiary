@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/crewdiary-logo.svg" alt="crewdiary logo" width="160"></p>
+<p align="center"><img src="assets/crewdiary-logo-512.png" alt="crewdiary logo" width="144"></p>
 
 # Crewdiary
 
@@ -6,11 +6,14 @@
 
 Risky moves stop and wait for your verdict. You approve or reject in one screen — agents cannot approve their own decisions, raise their own budget, or promote themselves.
 
-[![crates.io](https://img.shields.io/crates/v/crewdiary.svg)](https://crates.io/crates/crewdiary)
-[![Downloads](https://img.shields.io/crates/d/crewdiary.svg)](https://crates.io/crates/crewdiary)
-[![GitHub](https://img.shields.io/badge/GitHub-XplosiveSkull%2Fcrewdiary-black)](https://github.com/XplosiveSkull/crewdiary)
+<p align="center">
+<a href="https://crates.io/crates/crewdiary"><img alt="crates.io version" src="https://img.shields.io/crates/v/crewdiary.svg"></a>
+<a href="https://crates.io/crates/crewdiary"><img alt="crates.io downloads" src="https://img.shields.io/crates/d/crewdiary.svg"></a>
+<a href="https://github.com/XplosiveSkull/crewdiary"><img alt="GitHub repository" src="https://img.shields.io/badge/GitHub-XplosiveSkull%2Fcrewdiary-black"></a>
+<a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+</p>
 
-**Install:** `cargo install crewdiary` · **crates.io:** https://crates.io/crates/crewdiary · **Source:** https://github.com/XplosiveSkull/crewdiary
+<p align="center"><b>Install:</b> <code>cargo install crewdiary</code> · <a href="https://crates.io/crates/crewdiary">crates.io</a> · <a href="https://github.com/XplosiveSkull/crewdiary">GitHub</a></p>
 
 ## See it
 
@@ -41,16 +44,16 @@ lightweight Rust binary. No Electron, no database server, no account,
 zero external network. Your machine, your diary.
 
 ```
-☀ Good morning — Morning Brief  Wednesday, 23 December 2026
+☀ Good morning — Morning Brief  Wednesday, 31 December 2026
 ────────────────────────────────────────────────────────────
 
 ⏳ WAITING ON YOU (2)
    #3 [HIGH] Approve the example release plan? — muse (waiting 7h)
        Example plan is ready for your review.
        options: approve | changes first
-   #4 [normal] Publish Crewdiary repo this week? — claude-code (waiting 6h)
-       MVP core + dashboard working; name availability on crates.io not yet checked.
-       options: publish | wait for TUI | rename first
+   #4 [normal] Publish the 0.13.2 polish release? — claude-code (waiting 6h)
+       Logo fixed, README aligned, tests green.
+       options: publish | wait | changes first
 
 📅 TODAY
    ○ 08:30  Morning brief + clear decision inbox [you]
@@ -122,7 +125,6 @@ report-only.
   scanned for key shapes before they enter the ledger; a hit blocks
   and stores nothing. A safety net, not a guarantee.
 
-
 ## The loop
 
 ```
@@ -139,7 +141,7 @@ done, what it cost.
 ## Quickstart (60 seconds)
 
 ```sh
-cargo build --release          # single binary: target/release/crewdiary
+cargo install crewdiary        # or: cargo build --release (single binary)
 
 crewdiary demo seed              # a realistic crew story, instantly
 crewdiary app                    # Paper Ledger app: decide queue, crew board, journal (accent picker)
@@ -281,20 +283,29 @@ crewdiary budget check --agent claude-code   # exit 2 if over budget
 
 ## Status
 
-0.2.0: CLI, ledger, inbox, brief, HTML dashboard, auto-journal, guidance,
-budgets, demo seed, weekly review, report card, recurring jobs, Decision
-Memory surfacing, doctor, export/import. 10 integration tests green,
-clippy-clean. Published on crates.io: `cargo install crewdiary`.
+**0.13.3** — current release on [crates.io](https://crates.io/crates/crewdiary)
+and [GitHub](https://github.com/XplosiveSkull/crewdiary): setup prompt +
+one-command setup, claim leases, handover packets, QR pairing, secret
+guard, precedent engine, standing orders, panic freeze, trust dial,
+hook gate, drag-drop crew board, decision journal. tests green,
+clippy-clean. History: [CHANGELOG.md](CHANGELOG.md) · Next:
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
-Unreleased (pending verdict): connect system + daemon + boss view, live
-widget, phone PWA + notifications, cloud-agent tunnel, voice dump, team
-mode, glass app (0.4–0.7), hook gate + merged design (0.8.0), journal/planner
-fixes: drag-drop board, decision journal, accent picker (0.9.0).
-34 tests green, clippy-clean. Next: see docs/ROADMAP.md.
+
+## Credits
+
+Created and maintained by **[XplosiveSkull](https://github.com/XplosiveSkull)** — the boss behind the crew. Crewdiary was built in the open with an AI crew, under one rule that became the product itself: agents write the diary, ask before risky moves, and can never approve themselves.
+
+## Contributing
+
+Issues and pull requests welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Note: font/logo binaries are stored as `.b64` text in this repo and
+decoded by `build.rs` at compile time, so a plain `cargo build` from a
+clone just works.
 
 ## Licence
 
-MIT. Free and open source.
+[MIT](LICENSE). Free and open source.
 
 ## Migration from the "Foreman" codename
 

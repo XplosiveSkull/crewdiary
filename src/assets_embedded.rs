@@ -482,35 +482,35 @@ pub static ASSETS: &[(&str, &[u8])] = &[
     ),
     (
         "fonts/Geist-Regular.ttf",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/Geist-Regular.ttf")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-Regular.ttf")),
     ),
     (
         "fonts/Geist-SemiBold.ttf",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/Geist-SemiBold.ttf")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-SemiBold.ttf")),
     ),
     (
         "fonts/Geist-Variable.woff2",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/Geist-Variable.woff2")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/Geist-Variable.woff2")),
     ),
     (
         "fonts/GeistMono-Variable.woff2",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/GeistMono-Variable.woff2")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/GeistMono-Variable.woff2")),
     ),
     (
         "fonts/InstrumentSerif-Italic.ttf",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/InstrumentSerif-Italic.ttf")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/InstrumentSerif-Italic.ttf")),
     ),
     (
         "fonts/InstrumentSerif-Regular.ttf",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/fonts/InstrumentSerif-Regular.ttf")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/fonts/InstrumentSerif-Regular.ttf")),
     ),
     (
         "crewdiary-logo-1024.png",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/crewdiary-logo-1024.png")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/crewdiary-logo-1024.png")),
     ),
     (
         "crewdiary-logo-512.png",
-        include_bytes!(concat!(env!("OUT_DIR"), "/assets/assets/crewdiary-logo-512.png")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/assets/crewdiary-logo-512.png")),
     ),
     (
         "crewdiary-logo.svg",
