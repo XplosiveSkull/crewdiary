@@ -2,7 +2,9 @@
 
 # Crewdiary
 
-**Agents write the diary, ask before risky moves, you approve in one screen — they can never approve themselves.**
+## Agents write the diary. They can never approve themselves.
+
+Risky moves stop and wait for your verdict. You approve or reject in one screen — agents cannot approve their own decisions, raise their own budget, or promote themselves.
 
 [![crates.io](https://img.shields.io/crates/v/crewdiary.svg)](https://crates.io/crates/crewdiary)
 [![Downloads](https://img.shields.io/crates/d/crewdiary.svg)](https://crates.io/crates/crewdiary)
