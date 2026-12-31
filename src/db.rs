@@ -1,0 +1,499 @@
+use anyhow::{Context, Result};
+use chrono::{DateTime, Local, NaiveDate};
+use rusqlite::{params, Connection};
+use std::path::PathBuf;
+
+pub fn home_dir() -> PathBuf {
+    // CREWDIARY_HOME is canonical; FOREMAN_HOME kept as fallback alias
+    // from the pre-rename codename.
+    for var in ["CREWDIARY_HOME", "FOREMAN_HOME"] {
+        if let Ok(h) = std::env::var(var) {
+            if !h.trim().is_empty() {
+                return PathBuf::from(h);
+            }
+        }
+    }
+    // HOME on Unix, USERPROFILE on Windows.
+    for var in ["HOME", "USERPROFILE"] {
+        if let Ok(h) = std::env::var(var) {
+            if !h.trim().is_empty() {
+                return PathBuf::from(h).join(".crewdiary");
+            }
+        }
+    }
+    PathBuf::from(".crewdiary")
+}
+
+pub fn now_local() -> DateTime<Local> {
+    Local::now()
+}
+
+pub fn ts(dt: DateTime<Local>) -> String {
+    dt.format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+pub fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+pub fn open_db() -> Result<Connection> {
+    let home = home_dir();
+    std::fs::create_dir_all(home.join("journal"))
+        .with_context(|| format!("creating {}", home.display()))?;
+    let conn = Connection::open(home.join("crewdiary.db"))
+        .with_context(|| format!("opening database in {}", home.display()))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    conn.execute_batch(
+        "
+        PRAGMA journal_mode=WAL;
+        PRAGMA synchronous=NORMAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS events(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            agent_id INTEGER,
+            project TEXT,
+            payload_json TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE TABLE IF NOT EXISTS agents(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            autonomy TEXT NOT NULL DEFAULT 'ask',
+            daily_budget_tokens INTEGER,
+            daily_budget_money REAL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS runs(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id INTEGER NOT NULL REFERENCES agents(id),
+            project TEXT,
+            title TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            status TEXT NOT NULL DEFAULT 'running',
+            summary TEXT,
+            tokens INTEGER,
+            cost REAL
+        );
+        CREATE TABLE IF NOT EXISTS decisions(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id INTEGER NOT NULL REFERENCES agents(id),
+            run_id INTEGER,
+            title TEXT NOT NULL,
+            context TEXT NOT NULL DEFAULT '',
+            options_json TEXT NOT NULL DEFAULT '[]',
+            urgency TEXT NOT NULL DEFAULT 'normal',
+            status TEXT NOT NULL DEFAULT 'pending',
+            answer TEXT,
+            created_at TEXT NOT NULL,
+            decided_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS journal(
+            date TEXT PRIMARY KEY,
+            status TEXT NOT NULL DEFAULT 'draft',
+            path TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS jobs(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id INTEGER NOT NULL REFERENCES agents(id),
+            title TEXT NOT NULL,
+            cadence TEXT NOT NULL DEFAULT 'daily',
+            time TEXT,
+            budget_tokens INTEGER,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_done_date TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS schedule_items(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL DEFAULT 'human',
+            title TEXT NOT NULL,
+            date TEXT NOT NULL,
+            time TEXT,
+            agent_id INTEGER,
+            done INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_runs_agent_started ON runs(agent_id, started_at);
+        CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
+        CREATE INDEX IF NOT EXISTS idx_decisions_status ON decisions(status, urgency, created_at);
+        CREATE INDEX IF NOT EXISTS idx_events_kind_ts ON events(kind, ts);
+        CREATE INDEX IF NOT EXISTS idx_schedule_date ON schedule_items(date);
+        CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+        BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+        BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+        CREATE TABLE IF NOT EXISTS links(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            path TEXT NOT NULL,
+            label TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_sync_at TEXT,
+            created_at TEXT NOT NULL,
+            UNIQUE(kind, path)
+        );
+        ",
+    )
+    .with_context(|| {
+        format!(
+            "database in {} looks corrupt or unreadable — run `crewdiary doctor`,              or restore from an export (`crewdiary import`)",
+            home.display()
+        )
+    })?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+/// Append-only ledger write. Events are never updated or deleted.
+pub fn log_event(
+    conn: &Connection,
+    kind: &str,
+    agent_id: Option<i64>,
+    project: Option<&str>,
+    payload: serde_json::Value,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO events(ts, kind, agent_id, project, payload_json) VALUES (?1,?2,?3,?4,?5)",
+        params![
+            ts(now_local()),
+            kind,
+            agent_id,
+            project,
+            payload.to_string()
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn agent_id(conn: &Connection, name: &str) -> Result<i64> {
+    conn.query_row("SELECT id FROM agents WHERE name=?1", params![name], |r| {
+        r.get(0)
+    })
+    .with_context(|| format!("no agent named '{name}'. Add one first:  crewdiary agent add {name}"))
+}
+
+pub fn agent_name(conn: &Connection, id: i64) -> String {
+    conn.query_row("SELECT name FROM agents WHERE id=?1", params![id], |r| {
+        r.get::<_, String>(0)
+    })
+    .unwrap_or_else(|_| format!("agent#{id}"))
+}
+
+/// Tokens + cost spent by an agent on a given local date (from ended runs).
+pub fn spend_on(conn: &Connection, agent_id: i64, date: NaiveDate) -> Result<(i64, f64)> {
+    let d = date.format("%Y-%m-%d").to_string();
+    let (tokens, cost): (Option<i64>, Option<f64>) = conn.query_row(
+        "SELECT SUM(tokens), SUM(cost) FROM runs WHERE agent_id=?1 AND substr(COALESCE(ended_at, started_at),1,10)=?2",
+        params![agent_id, d],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok((tokens.unwrap_or(0), cost.unwrap_or(0.0)))
+}
+
+pub fn is_empty_home(conn: &Connection) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        "SELECT (SELECT COUNT(*) FROM agents)+(SELECT COUNT(*) FROM events)",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n == 0)
+}
+
+/// Strip terminal control/escape characters from agent-supplied text before
+/// printing, so untrusted text cannot spoof the terminal.
+pub fn clean(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect()
+}
+
+/// Single-line version for journal/Markdown fields (no structure injection).
+pub fn clean_line(s: &str) -> String {
+    clean(s).replace(['\n', '\r'], " ").trim().to_string()
+}
+
+fn add_column_if_missing(conn: &Connection, table: &str, col: &str, decl: &str) -> Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let cols = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if !cols.iter().any(|c| c == col) {
+        // Two processes can open a fresh home at once (hook + app):
+        // the loser of the race sees "duplicate column" — that's fine,
+        // the column exists either way.
+        match conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {decl}")) {
+            Ok(()) => {}
+            Err(e) if e.to_string().contains("duplicate column") => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+fn migrate(conn: &Connection) -> Result<()> {
+    // Connect system: per-agent identity. Only a SHA-256 hash is stored.
+    add_column_if_missing(conn, "agents", "token_hash", "TEXT")?;
+    add_column_if_missing(conn, "agents", "kind", "TEXT")?;
+    add_column_if_missing(conn, "agents", "connected_at", "TEXT")?;
+    // Link sync: stable source identity so re-syncs update, never duplicate.
+    add_column_if_missing(conn, "schedule_items", "source_key", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "schedule_items",
+        "priority",
+        "TEXT NOT NULL DEFAULT 'normal'",
+    )?;
+    add_column_if_missing(conn, "schedule_items", "assigned_by", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "schedule_items",
+        "status",
+        "TEXT NOT NULL DEFAULT 'open'",
+    )?;
+    conn.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_source
+         ON schedule_items(source_key) WHERE source_key IS NOT NULL;
+         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS users(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL DEFAULT 'member',
+            token_hash TEXT,
+            disabled INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS devices(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            label TEXT NOT NULL DEFAULT 'phone',
+            token_hash TEXT NOT NULL,
+            can_decide INTEGER NOT NULL DEFAULT 0,
+            revoked INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            last_seen_at TEXT);
+         CREATE TABLE IF NOT EXISTS pairing_codes(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code_hash TEXT NOT NULL,
+            label TEXT NOT NULL DEFAULT 'phone',
+            can_decide INTEGER NOT NULL DEFAULT 0,
+            expires_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS voice_notes(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            path TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            transcript TEXT,
+            item_id INTEGER,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            processed_at TEXT);",
+    )?;
+    add_column_if_missing(conn, "agents", "owner_user_id", "INTEGER")?;
+    add_column_if_missing(conn, "schedule_items", "owner_user_id", "INTEGER")?;
+    add_column_if_missing(conn, "decisions", "decided_by", "TEXT")?;
+    // 0.13 steal list: claim leases, handover packets, device scopes.
+    add_column_if_missing(conn, "devices", "scope", "TEXT NOT NULL DEFAULT 'report'")?;
+    add_column_if_missing(
+        conn,
+        "pairing_codes",
+        "scope",
+        "TEXT NOT NULL DEFAULT 'report'",
+    )?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS claims(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL REFERENCES schedule_items(id),
+            agent_id INTEGER NOT NULL REFERENCES agents(id),
+            claimed_at TEXT NOT NULL,
+            heartbeat_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'held',
+            ended_at TEXT,
+            handover_id INTEGER);
+         CREATE UNIQUE INDEX IF NOT EXISTS idx_claims_one_holder
+            ON claims(task_id) WHERE status='held';
+         CREATE INDEX IF NOT EXISTS idx_claims_status_expires
+            ON claims(status, expires_at);
+         CREATE TABLE IF NOT EXISTS handovers(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL REFERENCES schedule_items(id),
+            claim_id INTEGER,
+            agent_id INTEGER NOT NULL REFERENCES agents(id),
+            tried TEXT NOT NULL,
+            failed TEXT NOT NULL,
+            next TEXT NOT NULL,
+            git_commit TEXT,
+            packet_hash TEXT NOT NULL,
+            state TEXT NOT NULL DEFAULT 'delivered',
+            created_at TEXT NOT NULL,
+            seen_at TEXT,
+            seen_by TEXT,
+            decided_at TEXT,
+            decided_by TEXT);
+         CREATE INDEX IF NOT EXISTS idx_handovers_task ON handovers(task_id, id);",
+    )?;
+    Ok(())
+}
+
+/// SHA-256 (FIPS 180-4), implemented locally so the binary stays
+/// dependency-light. Used only to hash agent tokens at rest.
+pub fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (data.len() as u64) * 8;
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.as_chunks::<64>().0 {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        for (slot, v) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *slot = slot.wrapping_add(v);
+        }
+    }
+    h.iter().map(|x| format!("{x:08x}")).collect()
+}
+
+/// If the agent was connected with a token, the caller must present it
+/// (CREWDIARY_AGENT_TOKEN env for CLI, --token for MCP). Agents added the
+/// old way (no token) keep working — connecting upgrades them.
+pub fn verify_agent_token(conn: &Connection, agent_id: i64, presented: Option<&str>) -> Result<()> {
+    let stored: Option<String> = conn.query_row(
+        "SELECT token_hash FROM agents WHERE id=?1",
+        params![agent_id],
+        |r| r.get(0),
+    )?;
+    if let Some(hash) = stored {
+        // Setup writes the token to ~/.crewdiary/tokens/<agent> (0600)
+        // so hooks work without shell env surgery; env still wins.
+        let from_file = if presented.is_none() {
+            let name: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM agents WHERE id=?1",
+                    params![agent_id],
+                    |r| r.get(0),
+                )
+                .ok();
+            name.and_then(|n| std::fs::read_to_string(home_dir().join("tokens").join(n)).ok())
+        } else {
+            None
+        };
+        let presented = presented.map(|s| s.to_string()).or(from_file);
+        let ok = presented
+            .map(|t| sha256_hex(t.trim().as_bytes()) == hash)
+            .unwrap_or(false);
+        if !ok {
+            anyhow::bail!(
+                "this agent is connected with a token — set CREWDIARY_AGENT_TOKEN (see `crewdiary connect`)"
+            );
+        }
+    }
+    Ok(())
+}
+
+pub fn setting(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT value FROM settings WHERE key=?1",
+        params![key],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO settings(key,value) VALUES(?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Random token from OS entropy (time+pid hash fallback). Prefix keeps
+/// tokens recognisable in logs without revealing anything.
+pub fn new_token(prefix: &str) -> String {
+    use std::io::Read;
+    let mut buf = [0u8; 24];
+    let filled = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut buf))
+        .is_ok();
+    if !filled {
+        let seed = format!(
+            "{}-{}-{:?}",
+            std::process::id(),
+            ts(now_local()),
+            std::time::SystemTime::now()
+        );
+        let h = sha256_hex(seed.as_bytes());
+        return format!("{prefix}_{}", &h[..40]);
+    }
+    let hex: String = buf.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{prefix}_{hex}")
+}
+
+/// Constant-time-ish comparison for token hashes.
+pub fn hash_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.bytes()
+        .zip(b.bytes())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
+}

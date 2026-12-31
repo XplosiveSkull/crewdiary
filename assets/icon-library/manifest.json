@@ -1,0 +1,1221 @@
+{
+  "name": "crewdiary icon library",
+  "version": 2,
+  "rule": "Never ship initials/emoji for a known agent. Look up id or alias here; unknown agent -> agents/generic-agent.svg. New agent = add file + manifest entry + alias in same change.",
+  "fallback": {
+    "agent": "agents/generic-agent.svg",
+    "ui": "ui/bot.svg"
+  },
+  "brand": [
+    {
+      "id": "crewdiary",
+      "file": "brand/crewdiary.svg",
+      "aliases": [],
+      "source": "crewdiary (own mark)",
+      "viewBox": "0 0 1024 1024",
+      "usage": "",
+      "bytes": 1086
+    }
+  ],
+  "ui": [
+    {
+      "id": "activity",
+      "file": "ui/activity.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 346
+    },
+    {
+      "id": "archive",
+      "file": "ui/archive.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 340
+    },
+    {
+      "id": "arrow-right",
+      "file": "ui/arrow-right.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 261
+    },
+    {
+      "id": "arrow-up",
+      "file": "ui/arrow-up.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 261
+    },
+    {
+      "id": "bell",
+      "file": "ui/bell.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Reminders",
+      "bytes": 393
+    },
+    {
+      "id": "book-open",
+      "file": "ui/book-open.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 400
+    },
+    {
+      "id": "bookmark",
+      "file": "ui/bookmark.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 342
+    },
+    {
+      "id": "bot",
+      "file": "ui/bot.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "generic agent fallback",
+      "bytes": 380
+    },
+    {
+      "id": "brain",
+      "file": "ui/brain.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 609
+    },
+    {
+      "id": "calendar-check",
+      "file": "ui/calendar-check.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Planner",
+      "bytes": 358
+    },
+    {
+      "id": "calendar-days",
+      "file": "ui/calendar-days.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 483
+    },
+    {
+      "id": "chart-column",
+      "file": "ui/chart-column.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 320
+    },
+    {
+      "id": "check",
+      "file": "ui/check.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 239
+    },
+    {
+      "id": "chevron-right",
+      "file": "ui/chevron-right.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 237
+    },
+    {
+      "id": "circle-check-big",
+      "file": "ui/circle-check-big.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 285
+    },
+    {
+      "id": "circle-dot",
+      "file": "ui/circle-dot.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 279
+    },
+    {
+      "id": "clock",
+      "file": "ui/clock.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Waiting",
+      "bytes": 271
+    },
+    {
+      "id": "database",
+      "file": "ui/database.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 327
+    },
+    {
+      "id": "download",
+      "file": "ui/download.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 318
+    },
+    {
+      "id": "ellipsis",
+      "file": "ui/ellipsis.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 312
+    },
+    {
+      "id": "external-link",
+      "file": "ui/external-link.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 332
+    },
+    {
+      "id": "eye",
+      "file": "ui/eye.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 360
+    },
+    {
+      "id": "feather",
+      "file": "ui/feather.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 373
+    },
+    {
+      "id": "file-text",
+      "file": "ui/file-text.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 444
+    },
+    {
+      "id": "flag",
+      "file": "ui/flag.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 370
+    },
+    {
+      "id": "flame",
+      "file": "ui/flame.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 314
+    },
+    {
+      "id": "gauge",
+      "file": "ui/gauge.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 278
+    },
+    {
+      "id": "grip-vertical",
+      "file": "ui/grip-vertical.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 413
+    },
+    {
+      "id": "hand",
+      "file": "ui/hand.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Decide",
+      "bytes": 483
+    },
+    {
+      "id": "history",
+      "file": "ui/history.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 324
+    },
+    {
+      "id": "hourglass",
+      "file": "ui/hourglass.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 432
+    },
+    {
+      "id": "house",
+      "file": "ui/house.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 383
+    },
+    {
+      "id": "inbox",
+      "file": "ui/inbox.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Inbox",
+      "bytes": 387
+    },
+    {
+      "id": "info",
+      "file": "ui/info.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 294
+    },
+    {
+      "id": "keyboard",
+      "file": "ui/keyboard.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 461
+    },
+    {
+      "id": "layers",
+      "file": "ui/layers.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 510
+    },
+    {
+      "id": "leaf",
+      "file": "ui/leaf.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 412
+    },
+    {
+      "id": "link",
+      "file": "ui/link.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 384
+    },
+    {
+      "id": "list-checks",
+      "file": "ui/list-checks.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Tasks",
+      "bytes": 336
+    },
+    {
+      "id": "list-todo",
+      "file": "ui/list-todo.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 359
+    },
+    {
+      "id": "lock",
+      "file": "ui/lock.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 309
+    },
+    {
+      "id": "message-circle",
+      "file": "ui/message-circle.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 347
+    },
+    {
+      "id": "mic",
+      "file": "ui/mic.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 326
+    },
+    {
+      "id": "monitor",
+      "file": "ui/monitor.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 346
+    },
+    {
+      "id": "moon",
+      "file": "ui/moon.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 334
+    },
+    {
+      "id": "notebook-pen",
+      "file": "ui/notebook-pen.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Journal",
+      "bytes": 519
+    },
+    {
+      "id": "notebook-tabs",
+      "file": "ui/notebook-tabs.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 447
+    },
+    {
+      "id": "palette",
+      "file": "ui/palette.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 571
+    },
+    {
+      "id": "paperclip",
+      "file": "ui/paperclip.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Attach",
+      "bytes": 344
+    },
+    {
+      "id": "pause",
+      "file": "ui/pause.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 313
+    },
+    {
+      "id": "pencil",
+      "file": "ui/pencil.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 377
+    },
+    {
+      "id": "pin",
+      "file": "ui/pin.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 450
+    },
+    {
+      "id": "play",
+      "file": "ui/play.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 306
+    },
+    {
+      "id": "plug-zap",
+      "file": "ui/plug-zap.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Connect",
+      "bytes": 413
+    },
+    {
+      "id": "plus",
+      "file": "ui/plus.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 256
+    },
+    {
+      "id": "refresh-cw",
+      "file": "ui/refresh-cw.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 392
+    },
+    {
+      "id": "search",
+      "file": "ui/search.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Search",
+      "bytes": 275
+    },
+    {
+      "id": "send",
+      "file": "ui/send.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 367
+    },
+    {
+      "id": "settings",
+      "file": "ui/settings.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Settings",
+      "bytes": 586
+    },
+    {
+      "id": "shield-check",
+      "file": "ui/shield-check.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Gate/approved",
+      "bytes": 415
+    },
+    {
+      "id": "smartphone",
+      "file": "ui/smartphone.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 294
+    },
+    {
+      "id": "sparkles",
+      "file": "ui/sparkles.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 567
+    },
+    {
+      "id": "square-pen",
+      "file": "ui/square-pen.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 417
+    },
+    {
+      "id": "stamp",
+      "file": "ui/stamp.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 410
+    },
+    {
+      "id": "star",
+      "file": "ui/star.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 578
+    },
+    {
+      "id": "sun",
+      "file": "ui/sun.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 485
+    },
+    {
+      "id": "target",
+      "file": "ui/target.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 314
+    },
+    {
+      "id": "terminal",
+      "file": "ui/terminal.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 261
+    },
+    {
+      "id": "timer",
+      "file": "ui/timer.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 327
+    },
+    {
+      "id": "trash-2",
+      "file": "ui/trash-2.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 389
+    },
+    {
+      "id": "triangle-alert",
+      "file": "ui/triangle-alert.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 345
+    },
+    {
+      "id": "trophy",
+      "file": "ui/trophy.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Report",
+      "bytes": 554
+    },
+    {
+      "id": "undo-2",
+      "file": "ui/undo-2.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 309
+    },
+    {
+      "id": "upload",
+      "file": "ui/upload.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 318
+    },
+    {
+      "id": "users",
+      "file": "ui/users.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "Crew",
+      "bytes": 383
+    },
+    {
+      "id": "waves",
+      "file": "ui/waves.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 336
+    },
+    {
+      "id": "wifi-off",
+      "file": "ui/wifi-off.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 494
+    },
+    {
+      "id": "workflow",
+      "file": "ui/workflow.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 351
+    },
+    {
+      "id": "x",
+      "file": "ui/x.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 260
+    },
+    {
+      "id": "zap",
+      "file": "ui/zap.svg",
+      "aliases": [],
+      "source": "Lucide (ISC)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 400
+    }
+  ],
+  "agents": [
+    {
+      "id": "claude-code",
+      "file": "agents/claude-code.svg",
+      "aliases": [
+        "claudecode"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 424
+    },
+    {
+      "id": "claude",
+      "file": "agents/claude.svg",
+      "aliases": [
+        "anthropic"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1696
+    },
+    {
+      "id": "cline",
+      "file": "agents/cline.svg",
+      "aliases": [
+        "roo",
+        "roo-code"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 750
+    },
+    {
+      "id": "codex",
+      "file": "agents/codex.svg",
+      "aliases": [
+        "openai-codex"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1769
+    },
+    {
+      "id": "copilot",
+      "file": "agents/copilot.svg",
+      "aliases": [
+        "github-copilot"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 2019
+    },
+    {
+      "id": "crewai",
+      "file": "agents/crewai.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1915
+    },
+    {
+      "id": "cursor",
+      "file": "agents/cursor.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 547
+    },
+    {
+      "id": "deepseek",
+      "file": "agents/deepseek.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 2164
+    },
+    {
+      "id": "devin",
+      "file": "agents/devin.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 3302
+    },
+    {
+      "id": "discord",
+      "file": "agents/discord.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1389
+    },
+    {
+      "id": "docker",
+      "file": "agents/docker.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1780
+    },
+    {
+      "id": "gemini",
+      "file": "agents/gemini.svg",
+      "aliases": [
+        "gemini-cli",
+        "google-gemini"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 2836
+    },
+    {
+      "id": "generic-agent",
+      "file": "agents/generic-agent.svg",
+      "aliases": [
+        "unknown",
+        "agent",
+        "bot"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 380
+    },
+    {
+      "id": "github",
+      "file": "agents/github.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 837
+    },
+    {
+      "id": "gitlab",
+      "file": "agents/gitlab.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 588
+    },
+    {
+      "id": "grok",
+      "file": "agents/grok.svg",
+      "aliases": [
+        "xai"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 756
+    },
+    {
+      "id": "hermes",
+      "file": "agents/hermes.svg",
+      "aliases": [
+        "hermes-agent",
+        "nous"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 19786
+    },
+    {
+      "id": "huggingface",
+      "file": "agents/huggingface.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 3768
+    },
+    {
+      "id": "langchain",
+      "file": "agents/langchain.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 557
+    },
+    {
+      "id": "linear",
+      "file": "agents/linear.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 468
+    },
+    {
+      "id": "mcp",
+      "file": "agents/mcp.svg",
+      "aliases": [
+        "model-context-protocol"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 978
+    },
+    {
+      "id": "meta",
+      "file": "agents/meta.svg",
+      "aliases": [
+        "muse",
+        "muse",
+        "meta-ai",
+        "llama"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 6022
+    },
+    {
+      "id": "mistral",
+      "file": "agents/mistral.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 655
+    },
+    {
+      "id": "n8n",
+      "file": "agents/n8n.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1588
+    },
+    {
+      "id": "notion",
+      "file": "agents/notion.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 993
+    },
+    {
+      "id": "ollama",
+      "file": "agents/ollama.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 3290
+    },
+    {
+      "id": "openai",
+      "file": "agents/openai.svg",
+      "aliases": [
+        "gpt",
+        "chatgpt"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1687
+    },
+    {
+      "id": "opencode",
+      "file": "agents/opencode.svg",
+      "aliases": [
+        "open-code"
+      ],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 235
+    },
+    {
+      "id": "perplexity",
+      "file": "agents/perplexity.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 603
+    },
+    {
+      "id": "qwen",
+      "file": "agents/qwen.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1016
+    },
+    {
+      "id": "replit",
+      "file": "agents/replit.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 531
+    },
+    {
+      "id": "rust",
+      "file": "agents/rust.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 4259
+    },
+    {
+      "id": "telegram",
+      "file": "agents/telegram.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 757
+    },
+    {
+      "id": "whatsapp",
+      "file": "agents/whatsapp.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 1231
+    },
+    {
+      "id": "windsurf",
+      "file": "agents/windsurf.svg",
+      "aliases": [],
+      "source": "Lobe Icons (MIT drawing; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 820
+    },
+    {
+      "id": "zed",
+      "file": "agents/zed.svg",
+      "aliases": [],
+      "source": "Simple Icons (CC0 file; trademark owner)",
+      "viewBox": "0 0 24 24",
+      "usage": "",
+      "bytes": 614
+    }
+  ],
+  "ids": {
+    "brand": [
+      "crewdiary"
+    ],
+    "ui": [
+      "arrow-right",
+      "arrow-up",
+      "bell",
+      "book-open",
+      "bot",
+      "calendar-check",
+      "chart-column",
+      "check",
+      "chevron-right",
+      "clock",
+      "download",
+      "ellipsis",
+      "external-link",
+      "eye",
+      "flag",
+      "hand",
+      "house",
+      "inbox",
+      "link",
+      "list-checks",
+      "lock",
+      "message-circle",
+      "moon",
+      "notebook-pen",
+      "paperclip",
+      "pause",
+      "pencil",
+      "play",
+      "plug-zap",
+      "plus",
+      "refresh-cw",
+      "search",
+      "settings",
+      "shield-check",
+      "sparkles",
+      "star",
+      "sun",
+      "terminal",
+      "trash-2",
+      "trophy",
+      "upload",
+      "users",
+      "x",
+      "zap"
+    ],
+    "agents": [
+      "claude-code",
+      "claude",
+      "cline",
+      "codex",
+      "copilot",
+      "crewai",
+      "cursor",
+      "deepseek",
+      "devin",
+      "discord",
+      "docker",
+      "gemini",
+      "generic-agent",
+      "github",
+      "gitlab",
+      "grok",
+      "hermes",
+      "huggingface",
+      "langchain",
+      "linear",
+      "mcp",
+      "meta",
+      "mistral",
+      "n8n",
+      "notion",
+      "ollama",
+      "openai",
+      "opencode",
+      "perplexity",
+      "qwen",
+      "replit",
+      "rust",
+      "telegram",
+      "whatsapp",
+      "windsurf",
+      "zed"
+    ]
+  },
+  "illustrations": [
+    {
+      "id": "blank-journal",
+      "file": "illustrations/blank-journal.svg",
+      "aliases": [],
+      "source": "crewdiary original (MIT)",
+      "viewBox": "0 0 120 90",
+      "usage": "",
+      "bytes": 328
+    },
+    {
+      "id": "calm-diary",
+      "file": "illustrations/calm-diary.svg",
+      "aliases": [],
+      "source": "crewdiary original (MIT)",
+      "viewBox": "0 0 120 90",
+      "usage": "",
+      "bytes": 357
+    },
+    {
+      "id": "crew-waiting",
+      "file": "illustrations/crew-waiting.svg",
+      "aliases": [],
+      "source": "crewdiary original (MIT)",
+      "viewBox": "0 0 120 90",
+      "usage": "",
+      "bytes": 344
+    }
+  ]
+}

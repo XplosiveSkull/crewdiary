@@ -1,0 +1,27 @@
+
+◉ Good evening — Morning Brief  Thursday, 24 December 2026
+────────────────────────────────────────────────────────────
+   ◉ day score 25%  ·  🔥 2 day streak  ·  clear your head: crewdiary dump "..."
+
+◆ WAITING ON YOU (2)
+   #3   [HIGH  ] Approve the example release plan? — muse (waiting 11h)
+       Example plan is ready for your review.
+       options: approve | changes first
+   #4   [normal] Publish Crewdiary repo this week? — claude-code (waiting 11h)
+       MVP core + dashboard working; name availability on crates.io not yet checked.
+       options: publish | wait for TUI | rename first
+   Answer:  crewdiary decide <id> approve | reject | answer "..."
+
+◆ TODAY
+   ○ 08:30  Morning brief + clear decision inbox [you]
+   ○ 13:46  Example status check [muse]
+   ○ 15:00  Journal + weekly review [claude-code]
+   ○ 19:00  Review example plan [you]
+
+◆ RUNNING NOW (1)
+   #6   muse — Example background watch (38m)
+
+◆ YESTERDAY
+   3 done · 1 failed · 1 blocked · 2,248,000 tokens · $6.26 · 2 decisions made
+   Journal: draft  →  crewdiary journal show, then approve
+
