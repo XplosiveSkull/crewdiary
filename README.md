@@ -40,14 +40,16 @@ release; unsigned for now, so Windows/macOS may show a warning.)*
 
 ## One system, three parts
 
-- **BossBook — the rules.** Seven installable skills for non-coders
-  who manage AI agents like a crew: mock first, ask before risky,
-  prove done. `crewdiary setup` installs them for you, or grab just
-  the rules: `npx skills add XplosiveSkull/crewdiary`
+- **BossBook — the rules.** Nine installable skills for non-coders
+  who manage AI agents like a crew: ask-boss router, mock first, ask
+  before risky, prove done. `crewdiary setup` installs them for you,
+  or grab just the rules: `npx skills add XplosiveSkull/crewdiary`
   ([BossBook README](skills/bossbook/README.md)).
 - **crewdiary — the diary + gate.** Agents report, risky actions wait
   for your verdict (computer or paired phone), every decision is
-  remembered.
+  remembered in a hash-chained, tamper-evident diary. "Done" must
+  carry proof receipts against frozen criteria, or it reads UNPROVEN.
+  Approval asks expire fail-closed: silence blocks, never approves.
 - **crewdiary hands — the hands.** Clicks and types for you; pay,
   delete, send and publish always stop in your Decision Inbox first.
   *(v0.14 drives a mock desktop — real desktop driver is next; the

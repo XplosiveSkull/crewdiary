@@ -361,6 +361,26 @@ pub fn doctor(conn: &Connection) -> Result<()> {
             format!("{fk} violation(s)")
         }
     );
+    match crate::ledger::verify_chain(conn) {
+        Ok(rep) if rep.first_broken.is_none() => println!(
+            "   {} diary chain: {} entries, tamper-evident ✓",
+            paint("32", "✓"),
+            rep.checked
+        ),
+        Ok(rep) => println!(
+            "   {} diary chain BROKEN at entry #{} — history was edited outside crewdiary",
+            paint("31", "✗"),
+            rep.first_broken.unwrap_or(-1)
+        ),
+        Err(e) => println!("   {} diary chain check failed: {e}", paint("31", "✗")),
+    }
+    println!("   · design tokens: {}", crate::tokens::TOKENS_CSS);
+    println!(
+        "   · approval expiry: high {}h · normal {}h · low {}h (silence blocks)",
+        crate::ledger::expiry_hours("high"),
+        crate::ledger::expiry_hours("normal"),
+        crate::ledger::expiry_hours("low")
+    );
     for (label, table) in [
         ("agents", "agents"),
         ("runs", "runs"),

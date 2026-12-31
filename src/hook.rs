@@ -581,6 +581,12 @@ pub fn handle(
                        "summary": p.summary,
                        "entry": {"did": p.summary, "decided": null, "blocked": null, "spent": null}}),
             )?;
+            // SessionStart bootstrap: route the agent to BossBook.
+            println!(
+                "{}",
+                json!({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                       "additionalContext": crate::setup::BOSSBOOK_BOOTSTRAP}})
+            );
             Ok((0, String::new()))
         }
         Event::SessionEnd => {
@@ -1012,7 +1018,7 @@ mod tests {
             "PRAGMA journal_mode=WAL;
              CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
                kind TEXT NOT NULL, agent_id INTEGER, project TEXT,
-               payload_json TEXT NOT NULL DEFAULT '{}');
+               payload_json TEXT NOT NULL DEFAULT '{}', prev_hash TEXT, entry_hash TEXT);
              CREATE TABLE agents(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
                autonomy TEXT NOT NULL DEFAULT 'ask', daily_budget_tokens INTEGER,
                daily_budget_money REAL, created_at TEXT NOT NULL, token_hash TEXT,

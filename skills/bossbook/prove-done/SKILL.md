@@ -1,6 +1,7 @@
 ---
 name: prove-done
 description: Use whenever reporting work as finished, fixed, shipped, or ready — features, bug fixes, designs, videos, documents. No claim of done without evidence the boss can see, plus honest limits.
+invocation: model
 ---
 
 # Prove Done
@@ -55,13 +56,58 @@ The boss signs off on proof, not on confidence.
 - Honest labels: version, platform, demo data vs real data, cursor
   visible or not, clicks that missed.
 
+## Proof receipts (when crewdiary is installed)
+
+Screenshots persuade; receipts settle. When the work hangs off a
+crewdiary decision, "done" is checked mechanically, line by line:
+
+1. **Freeze the bar before building.** When the boss approves, the
+   acceptance criteria are frozen onto the decision in plain words:
+   `crewdiary proof freeze --decision <id> --criterion "tests|all tests pass"`
+   (one `--criterion "label|plain words"` per line). Frozen means
+   frozen: the agent cannot edit the criteria afterwards — only the
+   boss can revise them, and the revision is recorded in the diary as
+   a new entry, never a quiet edit. If the bar feels wrong mid-build,
+   ask; do not move it yourself.
+2. **Capture a receipt per line.** Run each check through crewdiary so
+   the result is recorded, not claimed:
+   `crewdiary proof capture --label tests -- cargo test`
+   The receipt stores the command, its exit code, a hash of its real
+   output, and the time inside the receipt — so freshness cannot be
+   faked by touching a file, and yesterday's green run does not prove
+   today's build.
+3. **Check before claiming.** `crewdiary proof check --decision <id>`
+   gives one verdict per frozen line: **PASS** (fresh, passing
+   receipt), **FAIL** (fresh receipt, check failed), or **UNKNOWN**
+   (no receipt, or the receipt is stale). UNKNOWN is an honest answer,
+   never rounded up to PASS. Until every line passes fresh, the report
+   is marked **UNPROVEN** — say so in those words, name the lines that
+   are not proven, and do not ask for a ship verdict on an UNPROVEN
+   report unless the boss explicitly accepts the gap.
+
+Receipts prove the checkable lines; they do not replace showing the
+boss the real thing. A green receipt plus no recording still fails
+rule 1 for a visual claim.
+
 ## Anti-patterns
 
 - "All tests pass" when the tests never touched the broken flow.
 - A beautiful screenshot of a screen that crashes on the next click.
 - Cropping out the error, the empty state, or the unfinished corner.
 - Reporting a scheduled/published state you did not verify live.
+- Editing frozen criteria to match what got built, re-running a check
+  until it passes and reporting only the green run, or presenting a
+  stale receipt as fresh proof.
 - Long feature lists as a substitute for one working demo.
+
+## Invocation contract
+
+This skill is **model-invoked**: the agent applies it on its own,
+whenever the situation matches, without waiting to be asked. It must
+never summon a user-invoked skill (mock-first, plain-verdict,
+launch-gate, ask-boss, setup-bossbook) on its own — user-invoked
+skills may call this one, never the reverse. It can suggest, in one
+line, that the boss ask.
 
 ## crewdiary pairing (optional)
 

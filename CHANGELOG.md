@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.21.0 — Real drivers + launch prep
+- Linux AT-SPI readiness probe in `hands doctor` (library + session bus); Windows UIA / macOS AX honestly labelled not wired, behind the same safety contract.
+- Launch pack drafts (docs/LAUNCH.md) — nothing posted; maintainer's own words rule.
+
+## 0.20.0 — Measured claims
+- Eval harness (evals/): 8 trap definitions, deterministic grader, lift method with INCOMPLETE labelling — simulated results are never presented as measured lift.
+- Telegram verdict adapter (`crewdiary telegram --decision N [--dry-run]`); token from @BotFather, local-first, dry-run safe.
+
+## 0.19.0 — Memory moat
+- Precedent admission policy (boss-marked immediate; otherwise 3 consistent boss verdicts/90d, contrary resets, hard-risk never auto), recall receipts, `precedent consolidate --dry-run` supersede-never-delete proposals.
+
+## 0.18.0 — Boss surfaces
+- Phone: deny-with-note, asymmetric friction (high-urgency approve = two taps, reject = one), alert hygiene (quiet hours/snooze/min-wait/dedup).
+- `crewdiary statusline` one-line segment (FREEZE first, pending verdicts, trust).
+- Design tokens source (src/tokens.rs) + screenshot gates (docs/DESIGN-SYSTEM.md).
+
+## 0.17.0 — Install like a product
+- Biome-shape npm packaging scaffold (packaging/npm-biome/): metapackage + platform packages, no postinstall download, version-mismatch refusal. Not published yet — needs npm scope verification.
+- Release workflow + checksum installers in repo (workflow push needs maintainer permission).
+
+## 0.16.0 — Hands that bind
+- Safety contract: snapshot refs @s1:e8, STALE_REF/AMBIGUOUS_TARGET, pre-input guard (input_emitted:false on layout shift), diff-only returns, secret redaction, background-steal always asks.
+- `crewdiary hands snapshot|act` CLI with approval loop through the Decision Inbox.
+
+## 0.15.0 — Trust Core: proof receipts, hash-chained diary, BossBook system
+- Proof receipts + frozen criteria: freeze plain-language criteria on a decision (`crewdiary proof freeze`), agents attach mechanical receipts (`proof capture --label tests -- cargo test`), `proof check` gives PASS/FAIL/UNKNOWN per criterion; stale or failing proof marks the ask UNPROVEN in brief/inbox/phone. Criteria revision is boss-only and diary-recorded.
+- Hash-chained verdict ledger: every diary event chains to the previous hash (pre-0.15 history backfilled, preserved); `crewdiary doctor` verifies the chain and names the first broken entry. Approval expiry fail-closed (high 4h / normal 24h / low 72h): silence blocks, never approves; phone cards show the countdown.
+- BossBook becomes a system: ask-boss router + setup-bossbook skills (9 total, embedded in setup), invocation contract, SCOPE.md admission bar, SessionStart bootstrap routing agents to the rule book.
+- Patterns adapted with attribution (THIRD_PARTY_NOTICES.md): mattpocock/skills, superpowers, agent-done-or-not, proof-loop, Aegis — all MIT, own code/words.
+
 ## 0.14.0 — Phone verdict, BossBook in setup, hands, one-command install
 - Phone verdict first-class: verdict-first phone screen (big plain-language cards with context, one-tap Approve/Reject, result + all-clear states), QR pairing with plain steps, report-only default, hashed single-use codes, revoke. LAN/Tailscale only — no cloud push relay.
 - Single-touch onboarding: `crewdiary setup` connects every detected agent (gate hooks where supported), installs the BossBook rule book (7 skills, embedded in the binary) into Claude Code/Codex/Muse skills folders, proves the gate with a test decision, offers phone pairing, prints a plain-words summary; one undo reverses everything. Idempotent.

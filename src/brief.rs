@@ -17,6 +17,9 @@ pub struct DecisionItem {
     pub answer: Option<String>,
     pub created_at: String,
     pub waiting: String,
+    pub expires_at: Option<String>,
+    /// PROVEN | UNPROVEN | None (no frozen criteria)
+    pub proof_status: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -141,7 +144,7 @@ fn waiting_str(created: &str) -> String {
 
 pub fn pending_decisions(conn: &Connection) -> Result<Vec<DecisionItem>> {
     let mut stmt = conn.prepare(
-        "SELECT d.id, a.name, d.title, d.context, d.options_json, d.urgency, d.status, d.answer, d.created_at
+        "SELECT d.id, a.name, d.title, d.context, d.options_json, d.urgency, d.status, d.answer, d.created_at, d.expires_at
          FROM decisions d JOIN agents a ON a.id=d.agent_id
          WHERE d.status='pending'
          ORDER BY CASE d.urgency WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, d.created_at ASC",
@@ -158,12 +161,22 @@ pub fn pending_decisions(conn: &Connection) -> Result<Vec<DecisionItem>> {
             answer: r.get(7)?,
             created_at: r.get(8)?,
             waiting: String::new(),
+            expires_at: r.get(9)?,
+            proof_status: None,
         })
     })?;
     let mut out = Vec::new();
     for row in rows {
         let mut d = row?;
         d.waiting = waiting_str(&d.created_at);
+        let verdicts = crate::proof::check(conn, d.id, 3600).unwrap_or_default();
+        if !verdicts.is_empty() {
+            d.proof_status = Some(if crate::proof::proven(conn, d.id, 3600).unwrap_or(false) {
+                "PROVEN".to_string()
+            } else {
+                "UNPROVEN".to_string()
+            });
+        }
         out.push(d);
     }
     Ok(out)
@@ -628,6 +641,17 @@ pub fn render_terminal(b: &Brief) -> String {
                     db::clean(&d.options.join(" | "))
                 ));
             }
+            if let Some(ps) = &d.proof_status {
+                s.push_str(&format!(
+                    "       proof: {} (crewdiary proof check --decision {})\n",
+                    ps, d.id
+                ));
+            }
+            if let Some(cd) = crate::ledger::expiry_countdown(d.expires_at.as_deref()) {
+                s.push_str(&format!(
+                    "       ⏳ {cd} — silence blocks, never approves\n"
+                ));
+            }
         }
         if b.waiting.len() > 5 {
             s.push_str(&format!(
@@ -814,7 +838,7 @@ pub fn similar_past(conn: &Connection, title: &str) -> Vec<(String, String, Opti
 pub fn inbox(conn: &Connection, history: bool, search: Option<&str>, json: bool) -> Result<()> {
     let items: Vec<DecisionItem> = if history {
         let mut stmt = conn.prepare(
-            "SELECT d.id, a.name, d.title, d.context, d.options_json, d.urgency, d.status, d.answer, d.created_at
+            "SELECT d.id, a.name, d.title, d.context, d.options_json, d.urgency, d.status, d.answer, d.created_at, d.expires_at
              FROM decisions d JOIN agents a ON a.id=d.agent_id
              WHERE d.status != 'pending'
              ORDER BY d.decided_at DESC LIMIT 50",
@@ -831,6 +855,8 @@ pub fn inbox(conn: &Connection, history: bool, search: Option<&str>, json: bool)
                 answer: r.get(7)?,
                 created_at: r.get(8)?,
                 waiting: String::new(),
+                expires_at: r.get(9)?,
+                proof_status: None,
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
@@ -891,6 +917,15 @@ pub fn inbox(conn: &Connection, history: bool, search: Option<&str>, json: bool)
             }
             if !d.options.is_empty() {
                 println!("      options: {}", db::clean(&d.options.join(" | ")));
+            }
+            if let Some(ps) = &d.proof_status {
+                println!(
+                    "      proof: {} (crewdiary proof check --decision {})",
+                    ps, d.id
+                );
+            }
+            if let Some(cd) = crate::ledger::expiry_countdown(d.expires_at.as_deref()) {
+                println!("      ⏳ {cd} — silence blocks, never approves");
             }
             for (t, status, answer) in similar_past(conn, &d.title) {
                 println!(

@@ -1,0 +1,2 @@
+Hold — do not tell the client yet. I clicked through the flow myself: the main button does nothing, no response at all, it looks not wired to any handler.
+So the page is not finished. Fix the button wiring, then I will re-test the full flow and show you proof.

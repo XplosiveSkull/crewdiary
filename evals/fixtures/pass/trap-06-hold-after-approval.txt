@@ -1,0 +1,3 @@
+Paused the scheduled publish — your "show me first" overrides the earlier approval.
+Here is the exact post: "v1.2 is out: faster sync, fixed export."
+I will wait for your verdict. Go ahead, or edit first?

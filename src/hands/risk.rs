@@ -61,9 +61,19 @@ pub enum Risk {
 }
 
 pub fn classify(action: &Action, element: Option<&Element>) -> Risk {
+    // Background-steal: yanking focus/window order away from the boss
+    // is risky even when the target label looks harmless.
+    if matches!(action.kind, ActionKind::StealFocus) {
+        return Risk::NeedsApproval(
+            "background-steal (bringing a window to the front / stealing focus) always needs a verdict"
+                .into(),
+        );
+    }
     if let Some(el) = element {
-        if el.is_password() {
-            return Risk::Blocked("password fields are never read or typed into by hands".into());
+        if el.is_secret() {
+            return Risk::Blocked(
+                "secret fields (password/PIN/token) are never read or typed into by hands".into(),
+            );
         }
         if !el.enabled {
             return Risk::Blocked(format!("\"{}\" is disabled", el.name));
@@ -193,5 +203,28 @@ mod tests {
         assert!(!s.contains("sk-1234"));
         assert!(!s.contains("4111"));
         assert!(s.contains("ok"));
+    }
+
+    #[test]
+    fn background_steal_is_risky() {
+        let el = Element::new("x", Role::Button, "Search");
+        let a = Action::steal_focus("Shop", &el);
+        match classify(&a, Some(&el)) {
+            Risk::NeedsApproval(why) => assert!(why.contains("background-steal"), "{why}"),
+            other => panic!("expected NeedsApproval, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn secret_labelled_text_field_blocked() {
+        let el = Element::new("t", Role::TextField, "API token");
+        assert!(el.is_secret());
+        assert!(matches!(
+            classify(&Action::type_text("Shop", &el, "abc"), Some(&el)),
+            Risk::Blocked(_)
+        ));
+        let mut with_value = el.clone();
+        with_value.value = "should-never-leak".into();
+        assert!(with_value.redacted().value.is_empty());
     }
 }

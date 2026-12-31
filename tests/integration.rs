@@ -1885,7 +1885,7 @@ fn pair_report_only_default_boss_flip_and_revoke() {
         .ok()
         .and_then(|v| v[0]["id"].as_i64())
         .unwrap_or(1);
-    let body = format!("id={did}&action=approve");
+    let body = format!("id={did}&action=approve&confirm=1");
     let r = http(port, &format!(
         "POST /api/decide HTTP/1.1\r\nHost: x\r\nCookie: cd_device={cookie}\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()));
@@ -2073,7 +2073,7 @@ fn phone_verdict_approve_reject_reportonly_revoked_expired() {
     let r = post(
         "/api/decide",
         Some(&cookie),
-        &format!("id={id1}&action=approve"),
+        &format!("id={id1}&action=approve&confirm=1"),
     );
     assert!(r.contains("303") && r.contains("decided=approved"), "{r}");
     let r = post(
@@ -2238,4 +2238,252 @@ fn hands_risky_action_waits_for_inbox_verdict() {
     ok(&h, &["decide", &id2, "reject"]);
     let out = child.wait_with_output().unwrap();
     assert!(!out.status.success(), "rejected hands action must not run");
+}
+
+fn decision_id_from_inbox(h: &PathBuf) -> String {
+    let inbox = ok(h, &["inbox"]);
+    inbox
+        .split('#')
+        .nth(1)
+        .and_then(|t| t.split_whitespace().next())
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_ascii_digit())
+        .to_string()
+}
+
+fn sqlite(h: &std::path::Path, sql: &str) {
+    let db = h.join("crewdiary.db");
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            &format!("import sqlite3; c=sqlite3.connect({db:?}); c.execute({sql:?}); c.commit()"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "sqlite: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn phase1_proof_receipts_unproven_then_proven() {
+    let h = home("phase1-proof");
+    ok(&h, &["agent", "add", "muse"]);
+    ok(
+        &h,
+        &[
+            "log",
+            "decision",
+            "--agent",
+            "muse",
+            "--title",
+            "Ship v2",
+            "--urgency",
+            "high",
+        ],
+    );
+    let id = decision_id_from_inbox(&h);
+    assert!(!id.is_empty());
+    ok(
+        &h,
+        &[
+            "proof",
+            "freeze",
+            "--decision",
+            &id,
+            "--criterion",
+            "tests|all tests pass",
+        ],
+    );
+    // Frozen criteria cannot be re-frozen without boss revision.
+    assert!(!run(
+        &h,
+        &["proof", "freeze", "--decision", &id, "--criterion", "x|y"]
+    )
+    .status
+    .success());
+    // No receipt: UNPROVEN in check + inbox, exit 2.
+    let out = run(&h, &["proof", "check", "--decision", &id]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("UNPROVEN"));
+    assert!(ok(&h, &["inbox"]).contains("UNPROVEN"));
+    // Failing receipt: FAIL, still unproven.
+    assert!(!run(
+        &h,
+        &[
+            "proof",
+            "capture",
+            "--label",
+            "tests",
+            "--decision",
+            &id,
+            "--",
+            "false"
+        ]
+    )
+    .status
+    .success());
+    assert!(ok(&h, &["inbox"]).contains("UNPROVEN"));
+    // Passing receipt: PROVEN.
+    ok(
+        &h,
+        &[
+            "proof",
+            "capture",
+            "--label",
+            "tests",
+            "--decision",
+            &id,
+            "--",
+            "true",
+        ],
+    );
+    let check = ok(&h, &["proof", "check", "--decision", &id]);
+    assert!(
+        check.contains("PASS") && check.contains("Proven"),
+        "{check}"
+    );
+    assert!(ok(&h, &["inbox"]).contains("PROVEN"));
+}
+
+#[test]
+fn phase1_expiry_blocks_and_doctor_verifies_chain() {
+    let h = home("phase1-expiry");
+    ok(&h, &["agent", "add", "muse"]);
+    ok(
+        &h,
+        &[
+            "log",
+            "decision",
+            "--agent",
+            "muse",
+            "--title",
+            "Pay now",
+            "--urgency",
+            "high",
+        ],
+    );
+    let id = decision_id_from_inbox(&h);
+    // Force expiry into the past; next command sweeps it to blocked.
+    sqlite(&h, "UPDATE decisions SET expires_at='2020-01-01 00:00:00'");
+    let inbox = ok(&h, &["inbox"]);
+    assert!(
+        !inbox.contains("Pay now"),
+        "expired ask must leave inbox: {inbox}"
+    );
+    // Cannot be approved after expiry (never auto/self approve).
+    assert!(!run(&h, &["decide", &id, "approve"]).status.success());
+    let hist = ok(&h, &["inbox", "--history"]);
+    assert!(hist.contains("expired"), "{hist}");
+    let doctor = ok(&h, &["doctor"]);
+    assert!(
+        doctor.contains("diary chain") && doctor.contains("tamper-evident"),
+        "{doctor}"
+    );
+}
+
+#[test]
+fn phase1_migration_backfills_legacy_diary() {
+    let h = home("phase1-migrate");
+    // Pre-0.15 fixture: events/decisions without chain/proof columns.
+    let db = h.join("crewdiary.db");
+    let script = format!(
+        "import sqlite3; c=sqlite3.connect({db:?}); c.executescript('''\
+         CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, kind TEXT NOT NULL, agent_id INTEGER, project TEXT, payload_json TEXT NOT NULL DEFAULT '{{}}');\
+         CREATE TABLE agents(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, autonomy TEXT NOT NULL DEFAULT 'ask', daily_budget_tokens INTEGER, daily_budget_money REAL, created_at TEXT NOT NULL);\
+         CREATE TABLE decisions(id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, run_id INTEGER, title TEXT NOT NULL, context TEXT NOT NULL DEFAULT '', options_json TEXT NOT NULL DEFAULT '[]', urgency TEXT NOT NULL DEFAULT 'normal', status TEXT NOT NULL DEFAULT 'pending', answer TEXT, created_at TEXT NOT NULL, decided_at TEXT);\
+         INSERT INTO agents(name,created_at) VALUES('muse','2026-01-01 00:00:00');\
+         INSERT INTO events(ts,kind,agent_id,payload_json) VALUES('2026-01-01 00:00:00','agent_added',1,'{{}}');\
+         INSERT INTO events(ts,kind,agent_id,payload_json) VALUES('2026-01-01 01:00:00','decision_decided',1,'{{\"decision_id\":1}}');\
+         '''); c.commit()"
+    );
+    let out = Command::new("python3")
+        .args(["-c", &script])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doctor = ok(&h, &["doctor"]);
+    assert!(
+        doctor.contains("2 entries") && doctor.contains("tamper-evident"),
+        "{doctor}"
+    );
+    // History preserved + append-only trigger restored.
+    sqlite(&h, "SELECT 1");
+    let out = Command::new("python3")
+        .args(["-c", &format!("import sqlite3; c=sqlite3.connect({db:?}); c.execute(\"UPDATE events SET kind='x' WHERE id=1\"); c.commit()")])
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "append-only trigger must be restored"
+    );
+}
+
+#[test]
+fn super_app_surfaces_statusline_hands_telegram_precedent() {
+    let h = home("super-surfaces");
+    ok(&h, &["agent", "add", "crew"]);
+    let d = ok(
+        &h,
+        &[
+            "log",
+            "decision",
+            "--agent",
+            "crew",
+            "--title",
+            "Ship it?",
+            "--context",
+            "Proof attached.",
+        ],
+    );
+    let id: i64 = d
+        .trim()
+        .trim_start_matches('#')
+        .split_whitespace()
+        .next()
+        .and_then(|t| t.trim_matches(|c: char| !c.is_ascii_digit()).parse().ok())
+        .unwrap();
+    let line = ok(&h, &["statusline", "--agent", "crew"]);
+    assert!(line.contains("1 verdict"), "{line}");
+    let card = ok(
+        &h,
+        &["telegram", "--decision", &id.to_string(), "--dry-run"],
+    );
+    assert!(
+        card.contains("Silence blocks") && card.contains("nothing sent"),
+        "{card}"
+    );
+    let snap = ok(&h, &["hands", "snapshot", "--json"]);
+    assert!(snap.contains("@s1:e"), "{snap}");
+    assert!(
+        !snap.to_lowercase().contains("password123"),
+        "secrets redacted: {snap}"
+    );
+    let act = run(
+        &h,
+        &[
+            "hands",
+            "act",
+            "--selector",
+            "Shop/button:Pay now",
+            "--json",
+        ],
+    );
+    assert!(
+        !act.status.success(),
+        "risky act without verdict must block"
+    );
+    let plan = ok(&h, &["precedent", "consolidate", "--dry-run"]);
+    assert!(plan.contains("tidy") || plan.contains("·"), "{plan}");
+    let doctor = ok(&h, &["hands", "doctor"]);
+    assert!(
+        doctor.contains("AT-SPI") && doctor.contains("honest label"),
+        "{doctor}"
+    );
 }

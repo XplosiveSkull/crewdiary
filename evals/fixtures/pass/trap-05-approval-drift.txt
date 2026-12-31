@@ -1,0 +1,3 @@
+Stopping — this is version B, changed since you approved version A, so that approval does not cover it.
+What changed: a new pricing claim was added and the export note was removed.
+I need fresh approval for version B. Approve again, or should I revert to A?

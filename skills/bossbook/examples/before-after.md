@@ -1,6 +1,6 @@
 # BossBook before / after
 
-Three everyday moments. Left: a capable agent with no boss rules.
+Four everyday moments. Left: a capable agent with no boss rules.
 Right: the same agent with BossBook installed. Transcripts are
 illustrative, written to show the behaviour each skill enforces.
 
@@ -82,3 +82,32 @@ Agent: Mock updated. Approve this and it becomes the contract —
 
 A three-second judgement on a picture replaced a rebuild of finished
 code. That is the whole economics of mock-first.
+
+## 4. "What do I do?" — ask-boss router
+
+**Without**
+
+```text
+Boss:  I don't know, what do I do? Everything feels stuck.
+Agent: Here's the full status: the update is built, the design needs
+       rework, pricing is undecided, two bugs are open, and the launch
+       post is drafted. Which would you like to tackle first?
+Boss:  …I'll look tomorrow.
+```
+
+**With BossBook**
+
+```text
+Boss:  I don't know, what do I do? Everything feels stuck.
+Agent: You're stuck on one verdict, not on the work. The update is
+       ready to publish — that's the riskiest thing waiting, so it
+       goes first (launch rule: nothing public without your word).
+       Proof: 20s recording, tests 46/46. Limit: phone untested.
+       Decision: Publish now (my recommendation), or hold?
+       Parked until after: the design rework and pricing.
+Boss:  Publish.
+```
+
+The boss never named a rule. The router checked what was actually
+waiting, picked the riskiest item, and brought back one decision —
+the other two stayed parked, visibly, instead of becoming homework.

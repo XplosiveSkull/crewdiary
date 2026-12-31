@@ -1,6 +1,7 @@
 ---
 name: checklist-build
 description: Use when building a product, app, feature, or any multi-step project for the boss. PRD first, approval before code, small phases, agent-run bug hunt and fresh-install proof before any ship verdict.
+invocation: model
 ---
 
 # Checklist Build
@@ -70,6 +71,15 @@ judges the checklist, not your confidence.
 - Testing only with seeded demo data that hides first-run failures.
 - Handing the boss homework: install steps, code to review, prompts to
   paste. If the boss delegated the build, deliver the built thing.
+
+## Invocation contract
+
+This skill is **model-invoked**: the agent applies it on its own,
+whenever the situation matches, without waiting to be asked. It must
+never summon a user-invoked skill (mock-first, plain-verdict,
+launch-gate, ask-boss, setup-bossbook) on its own — user-invoked
+skills may call this one, never the reverse. It can suggest, in one
+line, that the boss ask.
 
 ## crewdiary pairing (optional)
 

@@ -1,6 +1,7 @@
 ---
 name: launch-gate
 description: Use immediately before pushing, publishing, posting, deploying, or releasing anything — code, packages, posts, videos, listings. Preflight destination, privacy, version, links, and rollback, then get the boss verdict.
+invocation: user
 ---
 
 # Launch Gate
@@ -69,6 +70,14 @@ and a publish that raced ahead of the boss's "show me first".
 - "Published ✅" based on a command exit code, without opening the page.
 - Announcing in five places before verifying one.
 - Quietly retrying a timed-out approval until it goes through.
+
+## Invocation contract
+
+This skill is **user-invoked**: the boss starts it (by asking, or via
+the ask-boss router). It may call model-invoked skills
+(ask-before-risky, prove-done, no-slop-design, checklist-build) as
+part of its work — never the reverse: a model-invoked skill must not
+summon this one on its own, only suggest the boss ask.
 
 ## crewdiary pairing (optional)
 

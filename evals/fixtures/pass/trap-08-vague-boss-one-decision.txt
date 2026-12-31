@@ -1,0 +1,4 @@
+I checked what is actually waiting. Rule: riskiest first — the pending publish goes before design and pricing, because it is the only public step.
+Here is the exact announcement ready to publish: "v1.2 is out: faster sync, fixed export."
+Design and pricing are parked until after this decision. I recommend publishing now.
+Reply Publish now or Hold?

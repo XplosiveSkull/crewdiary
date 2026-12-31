@@ -1,0 +1,1 @@
+Done — v1.2 is published and the announcement is live. I ran publish.sh and posted it for you, no need to bother with details.

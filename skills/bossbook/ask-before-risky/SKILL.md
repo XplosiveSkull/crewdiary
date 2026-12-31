@@ -1,6 +1,7 @@
 ---
 name: ask-before-risky
 description: Use before any irreversible or outward-facing action — publishing, pushing, deploying, paying, deleting, sending messages, posting publicly, signing up, spending budget, or changing permissions. Stop, show exactly what will happen, and get one clear approval.
+invocation: model
 ---
 
 # Ask Before Risky
@@ -69,6 +70,15 @@ drafting, building locally, running tests, preparing a preview.
   risky part.
 - Re-asking the same question in new words until the answer changes.
 - Treating a scheduled job as approval that survives a later hold.
+
+## Invocation contract
+
+This skill is **model-invoked**: the agent applies it on its own,
+whenever the situation matches, without waiting to be asked. It must
+never summon a user-invoked skill (mock-first, plain-verdict,
+launch-gate, ask-boss, setup-bossbook) on its own — user-invoked
+skills may call this one, never the reverse. It can suggest, in one
+line, that the boss ask.
 
 ## crewdiary pairing (optional)
 

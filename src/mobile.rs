@@ -9,6 +9,22 @@
 //! loud warning. Installable PWA (manifest + service worker + web
 //! notifications while open). True APNs/FCM push needs a hosted relay
 //! — documented in docs/MOBILE.md, off by default, not built in.
+//!
+//! Alert hygiene (local only, settings table, no cloud): quiet hours,
+//! snooze-until, and a minimum waiting time before a decision may
+//! notify; the page dedups by decision id so one decision notifies at
+//! most once per phone. WebPush/VAPID lock-screen push is NOT built:
+//! it needs ES256 VAPID signing + aes128gcm payload encryption (no
+//! such deps in tree; hand-rolling crypto is out) and delivery via
+//! Apple/Google push endpoints — a cloud relay this local-first app
+//! deliberately avoids. Notifications therefore fire only while the
+//! PWA is open (or recently backgrounded, browser permitting).
+//!
+//! Asymmetric friction: Reject is one tap (optional plain-language
+//! reason, stored as the decision answer the agent reads back).
+//! Approving a HIGH-urgency decision is deliberate: the server
+//! refuses an unconfirmed high approve and returns a confirm page —
+//! the two-step is enforced here, not just in page JS.
 
 use crate::{brief, db, paint, setup};
 use anyhow::{bail, Context, Result};
@@ -252,6 +268,14 @@ li{{margin:8px 0}}
 .meta{{margin:0;font-size:13px;opacity:.85}}
 form.verdict{{display:flex;gap:12px;margin-top:18px}}
 form.verdict button{{flex:1;min-height:60px;font-size:18px;border-radius:16px}}
+textarea.note{{width:100%;margin-top:14px;padding:12px;border-radius:14px;border:1px solid rgba(255,255,255,.18);
+background:#101112;color:#fff;font-size:16px;font-family:inherit;resize:vertical}}
+.settings label{{display:block;margin:12px 0 4px;font-size:14px;opacity:.9}}
+.settings input[type=time],.settings input[type=number]{{font-size:18px;letter-spacing:0;text-align:left;
+width:auto;padding:10px 12px;background:#101112;color:#fff;border:1px solid rgba(255,255,255,.18)}}
+.settings .row{{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}}
+.settings button.small{{min-height:44px;font-size:15px;padding:10px 16px}}
+.confirm-card{{border-color:#ff9f0a}}
 .result{{border-radius:16px;padding:16px;margin:14px 0;font-weight:700;font-size:16px}}
 .result.ok{{background:rgba(30,158,74,.18);border:1px solid #1e9e4a}}
 .result.no{{background:rgba(224,50,36,.16);border:1px solid #e03224}}
@@ -261,11 +285,20 @@ form.verdict button{{flex:1;min-height:60px;font-size:18px;border-radius:16px}}
 </style></head><body>{body}
 <script>if('serviceWorker' in navigator){{navigator.serviceWorker.register('/sw.js')}}
 if('Notification' in window && Notification.permission==='default'){{Notification.requestPermission()}}
-let lastWaiting=null;async function poll(){{try{{const r=await fetch('/api/brief.json');if(!r.ok)return;
-const b=await r.json();const w=b.waiting.length;
-if(lastWaiting!==null&&w>lastWaiting&&Notification.permission==='granted'){{
-new Notification('crewdiary',{{body:w+' decision(s) waiting on you'}});}}
-lastWaiting=w;}}catch(e){{}}}}setInterval(poll,30000);poll();</script>
+/* Alert hygiene: server decides eligibility (quiet hours / snooze /
+   min-wait); this page dedups by decision id so the same decision
+   never notifies twice on this phone, even across reloads. Ids are
+   only marked once actually notified, so a decision suppressed by
+   quiet hours can still notify once when quiet hours end. */
+function notifiedIds(){{try{{return new Set(JSON.parse(localStorage.getItem('cd_notified')||'[]'))}}catch(e){{return new Set()}}}}
+async function poll(){{try{{const r=await fetch('/api/notify.json');if(!r.ok)return;
+const b=await r.json();if(!('Notification' in window)||Notification.permission!=='granted')return;
+const seen=notifiedIds();let changed=false;
+for(const d of b.notify){{const key='decision:'+d.id;if(seen.has(key))continue;
+new Notification('crewdiary — decision waiting',{{body:d.title+' ('+d.urgency+')',tag:key}});
+seen.add(key);changed=true;}}
+if(changed){{try{{localStorage.setItem('cd_notified',JSON.stringify([...seen].slice(-200)))}}catch(e){{}}}}
+}}catch(e){{}}}}setInterval(poll,30000);poll();</script>
 </body></html>"##
     )
 }
@@ -281,14 +314,208 @@ fn pair_page(msg: &str) -> String {
     ))
 }
 
+/// Deny-with-note: plain reason, trimmed, control chars stripped,
+/// capped. Empty/whitespace-only is no note. Stored as the decision
+/// `answer` — the same field agents read back via inbox/history.
+pub(crate) fn parse_note(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let trimmed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.chars().take(500).collect())
+    }
+}
+
+pub(crate) fn is_high_urgency(urgency: &str) -> bool {
+    urgency.trim().eq_ignore_ascii_case("high")
+}
+
+/// Dedup key shared by server payload and page JS (`decision:<id>`).
+pub(crate) fn dedup_key(decision_id: i64) -> String {
+    format!("decision:{decision_id}")
+}
+
+// ---- Alert hygiene settings (settings table, local only) ----
+
+pub(crate) const KEY_QUIET_START: &str = "mobile.quiet_start";
+pub(crate) const KEY_QUIET_END: &str = "mobile.quiet_end";
+pub(crate) const KEY_SNOOZE_UNTIL: &str = "mobile.snooze_until";
+pub(crate) const KEY_NOTIFY_MIN_MINUTES: &str = "mobile.notify_min_minutes";
+
+/// "HH:MM" -> minutes since midnight. None for anything else.
+pub(crate) fn parse_hm(s: &str) -> Option<u32> {
+    let (h, m) = s.trim().split_once(':')?;
+    if h.len() != 2 || m.len() != 2 {
+        return None;
+    }
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// Quiet window [start, end) in minutes; wraps midnight when
+/// start > end (e.g. 22:00-07:00). start == end means off.
+pub(crate) fn in_quiet_hours(now_min: u32, start: u32, end: u32) -> bool {
+    if start == end {
+        false
+    } else if start < end {
+        now_min >= start && now_min < end
+    } else {
+        now_min >= start || now_min < end
+    }
+}
+
+/// Snooze is a `db::ts` timestamp string; lexicographic compare is
+/// chronological for that fixed format. Empty/garbage = not snoozed
+/// only when it sorts before now — validate shape first.
+pub(crate) fn is_snoozed(now_ts: &str, snooze_until: Option<&str>) -> bool {
+    match snooze_until {
+        Some(until) if until.len() == 19 => now_ts < until,
+        _ => false,
+    }
+}
+
+/// A decision may notify only once it has waited at least
+/// `min_minutes` (0 = immediately). Unparseable created_at fails
+/// open (notify) rather than silently swallowing an alert forever.
+pub(crate) fn waited_long_enough(created_at: &str, now_ts: &str, min_minutes: i64) -> bool {
+    if min_minutes <= 0 {
+        return true;
+    }
+    let fmt = "%Y-%m-%d %H:%M:%S";
+    match (
+        chrono::NaiveDateTime::parse_from_str(created_at, fmt),
+        chrono::NaiveDateTime::parse_from_str(now_ts, fmt),
+    ) {
+        (Ok(created), Ok(now)) => (now - created).num_minutes() >= min_minutes,
+        _ => true,
+    }
+}
+
+pub(crate) struct AlertSettings {
+    pub quiet_start: String,
+    pub quiet_end: String,
+    pub snooze_until: String,
+    pub notify_min_minutes: i64,
+}
+
+pub(crate) fn alert_settings(conn: &Connection) -> AlertSettings {
+    AlertSettings {
+        quiet_start: db::setting(conn, KEY_QUIET_START).unwrap_or_default(),
+        quiet_end: db::setting(conn, KEY_QUIET_END).unwrap_or_default(),
+        snooze_until: db::setting(conn, KEY_SNOOZE_UNTIL).unwrap_or_default(),
+        notify_min_minutes: db::setting(conn, KEY_NOTIFY_MIN_MINUTES)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+            .clamp(0, 1440),
+    }
+}
+
+/// Why notifications are currently suppressed, if they are.
+pub(crate) fn suppression_reason(
+    s: &AlertSettings,
+    now: chrono::DateTime<chrono::Local>,
+) -> Option<&'static str> {
+    if is_snoozed(&db::ts(now), Some(&s.snooze_until)) {
+        return Some("snoozed");
+    }
+    if let (Some(start), Some(end)) = (parse_hm(&s.quiet_start), parse_hm(&s.quiet_end)) {
+        use chrono::Timelike;
+        if in_quiet_hours(now.hour() * 60 + now.minute(), start, end) {
+            return Some("quiet-hours");
+        }
+    }
+    None
+}
+
+/// Decisions eligible to notify right now (pending, waited long
+/// enough, not suppressed). Page JS dedups by `key`.
+fn notify_payload(conn: &Connection) -> Result<serde_json::Value> {
+    let s = alert_settings(conn);
+    let now = db::now_local();
+    if let Some(reason) = suppression_reason(&s, now) {
+        return Ok(serde_json::json!({"notify": [], "suppressed": reason}));
+    }
+    let now_ts = db::ts(now);
+    let mut stmt = conn.prepare(
+        "SELECT id,title,urgency,created_at FROM decisions WHERE status='pending' ORDER BY id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let notify: Vec<_> = rows
+        .into_iter()
+        .filter(|(_, _, _, created)| waited_long_enough(created, &now_ts, s.notify_min_minutes))
+        .map(|(id, title, urgency, _)| {
+            serde_json::json!({"id": id, "key": dedup_key(id), "title": title, "urgency": urgency})
+        })
+        .collect();
+    Ok(serde_json::json!({"notify": notify, "suppressed": null}))
+}
+
+/// Save alert settings from the phone form. Any paired phone may set
+/// these (they govern alerts, not verdicts); unpaired/agent callers
+/// have no route here. Invalid values are refused, not stored.
+fn save_alert_settings(conn: &Connection, body: &str) -> Result<()> {
+    if let Some(snooze) = form_field(body, "snooze_hours") {
+        if snooze == "clear" {
+            db::set_setting(conn, KEY_SNOOZE_UNTIL, "")?;
+        } else {
+            let hours: i64 = snooze.parse().map_err(|_| anyhow::anyhow!("bad snooze"))?;
+            if !(1..=72).contains(&hours) {
+                bail!("snooze must be 1-72 hours");
+            }
+            let until = db::now_local() + chrono::Duration::hours(hours);
+            db::set_setting(conn, KEY_SNOOZE_UNTIL, &db::ts(until))?;
+        }
+        return Ok(());
+    }
+    let start = form_field(body, "quiet_start").unwrap_or_default();
+    let end = form_field(body, "quiet_end").unwrap_or_default();
+    for v in [&start, &end] {
+        if !v.is_empty() && parse_hm(v).is_none() {
+            bail!("quiet hours must be HH:MM");
+        }
+    }
+    if start.is_empty() != end.is_empty() {
+        bail!("set both quiet-hours start and end, or neither");
+    }
+    let min_minutes: i64 = form_field(body, "notify_min_minutes")
+        .unwrap_or_else(|| "0".into())
+        .parse()
+        .map_err(|_| anyhow::anyhow!("minimum wait must be a number of minutes"))?;
+    if !(0..=1440).contains(&min_minutes) {
+        bail!("minimum wait must be 0-1440 minutes");
+    }
+    db::set_setting(conn, KEY_QUIET_START, &start)?;
+    db::set_setting(conn, KEY_QUIET_END, &end)?;
+    db::set_setting(conn, KEY_NOTIFY_MIN_MINUTES, &min_minutes.to_string())?;
+    Ok(())
+}
+
 /// Phone verdict: the human boss decides from a paired phone.
 /// Report-only devices are refused here (not just hidden in UI) —
-/// agents have no path to this function at all.
+/// agents have no path to this function at all. Asymmetric friction:
+/// reject is one tap and may carry a reason note; approving a
+/// high-urgency decision needs `confirmed` (second deliberate tap),
+/// enforced server-side so page JS cannot bypass it.
 pub fn decide_from_phone(
     conn: &Connection,
     device: &Device,
     id: i64,
     action: &str,
+    note: Option<&str>,
+    confirmed: bool,
 ) -> Result<&'static str> {
     if !device.can_decide {
         bail!("this phone is report-only (pair with --allow-decide to decide)");
@@ -301,11 +528,32 @@ pub fn decide_from_phone(
     if id == 0 {
         bail!("bad decide request");
     }
+    let (cur_status, urgency): (String, String) = conn
+        .query_row(
+            "SELECT status, urgency FROM decisions WHERE id=?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| anyhow::anyhow!("already decided"))?;
+    if cur_status != "pending" {
+        bail!("already decided");
+    }
+    if status == "approved" && is_high_urgency(&urgency) && !confirmed {
+        bail!("confirm-required: high-urgency approve needs a second deliberate tap");
+    }
+    // The note is the deny reason; an approve never records one, so a
+    // stale field cannot masquerade as an approval condition.
+    let answer = if status == "rejected" {
+        parse_note(note)
+    } else {
+        None
+    };
     let n = conn.execute(
-        "UPDATE decisions SET status=?1, decided_at=?2, decided_by=?3
-         WHERE id=?4 AND status='pending'",
+        "UPDATE decisions SET status=?1, answer=?2, decided_at=?3, decided_by=?4
+         WHERE id=?5 AND status='pending'",
         params![
             status,
+            answer,
             db::ts(db::now_local()),
             format!("phone#{}", device.id),
             id
@@ -319,10 +567,44 @@ pub fn decide_from_phone(
         "decision_decided",
         None,
         None,
-        serde_json::json!({"decision_id": id, "status": status,
+        serde_json::json!({"decision_id": id, "status": status, "answer": answer,
                            "actor": format!("phone#{}", device.id), "via": "phone"}),
     )?;
     Ok(status)
+}
+
+/// Second step for a high-urgency approve: plain page, big deliberate
+/// confirm, easy way back. The note (if typed) rides along hidden.
+fn confirm_page(conn: &Connection, id: i64, note: Option<&str>) -> String {
+    let (title, context, agent): (String, String, String) = conn
+        .query_row(
+            "SELECT d.title, d.context, COALESCE(a.name,'agent') FROM decisions d
+             LEFT JOIN agents a ON a.id=d.agent_id WHERE d.id=?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap_or_else(|_| (format!("Decision #{id}"), String::new(), "agent".into()));
+    page(&format!(
+        "<h1>Approve this?</h1>\
+         <div class=\"card verdict-card confirm-card\">\
+         <p class=\"meta\"><span class=\"pill\">high</span> {} · decision #{}</p>\
+         <h2 class=\"vtitle\">{}</h2><p class=\"ctx\">{}</p>\
+         <p class=\"mut\">High urgency, so approving takes a second deliberate tap. \
+         Rejecting never does.</p>\
+         <form method=\"POST\" action=\"/api/decide\" class=\"verdict\">\
+         <input type=\"hidden\" name=\"id\" value=\"{}\">\
+         <input type=\"hidden\" name=\"action\" value=\"approve\">\
+         <input type=\"hidden\" name=\"confirm\" value=\"1\">\
+         <input type=\"hidden\" name=\"note\" value=\"{}\">\
+         <button class=\"ok\" type=\"submit\">✓ Yes, approve</button></form>\
+         <p><a href=\"/\" style=\"color:#fff\">← Back, not yet</a></p></div>",
+        esc(&agent),
+        id,
+        esc(&title),
+        esc(&context),
+        id,
+        esc(note.unwrap_or(""))
+    ))
 }
 
 fn brief_page_result(
@@ -335,9 +617,25 @@ fn brief_page_result(
         Some(("approved", id)) => format!(
             "<div class=\"result ok\">✓ Approved — decision #{id} recorded in the diary.</div>"
         ),
-        Some(("rejected", id)) => format!(
-            "<div class=\"result no\">✕ Rejected — decision #{id} recorded in the diary.</div>"
-        ),
+        Some(("rejected", id)) => {
+            let note: Option<String> = conn
+                .query_row(
+                    "SELECT answer FROM decisions WHERE id=?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .ok()
+                .flatten();
+            match parse_note(note.as_deref()) {
+                Some(n) => format!(
+                    "<div class=\"result no\">✕ Rejected — decision #{id} recorded in the diary.<br>Reason sent to your agent: {}</div>",
+                    esc(&n)
+                ),
+                None => format!(
+                    "<div class=\"result no\">✕ Rejected — decision #{id} recorded in the diary.</div>"
+                ),
+            }
+        }
         _ => String::new(),
     };
     let mut waiting = String::new();
@@ -358,28 +656,50 @@ fn brief_page_result(
             )
         };
         let actions = if device.can_decide {
+            // Deny easy (one tap, optional reason); high-urgency
+            // approve gets a server-enforced confirm step.
+            let approve_label = if is_high_urgency(&d.urgency) {
+                "✓ Approve…"
+            } else {
+                "✓ Approve"
+            };
             format!(
-                "<form method=\"POST\" action=\"/api/decide\" class=\"verdict\">\
+                "<form method=\"POST\" action=\"/api/decide\">\
                  <input type=\"hidden\" name=\"id\" value=\"{}\">\
-                 <button class=\"ok\" name=\"action\" value=\"approve\">✓ Approve</button>\
-                 <button class=\"no\" name=\"action\" value=\"reject\">✕ Reject</button></form>",
-                d.id
+                 <textarea class=\"note\" name=\"note\" rows=\"2\" maxlength=\"500\" \
+                 placeholder=\"Reason if rejecting (optional) — your agent will read this\"></textarea>\
+                 <div class=\"verdict\" style=\"display:flex;gap:12px;margin-top:14px\">\
+                 <button class=\"ok\" style=\"flex:1;min-height:60px;font-size:18px;border-radius:16px\" \
+                 name=\"action\" value=\"approve\">{}</button>\
+                 <button class=\"no\" style=\"flex:1;min-height:60px;font-size:18px;border-radius:16px\" \
+                 name=\"action\" value=\"reject\">✕ Reject</button></div></form>",
+                d.id, approve_label
             )
         } else {
             "<p class=\"mut\">Report-only phone — decide on your computer, \
              or re-pair with --allow-decide.</p>"
                 .to_string()
         };
+        let countdown = crate::ledger::expiry_countdown(d.expires_at.as_deref())
+            .map(|c| format!(" · ⏳ {}", esc(&c)))
+            .unwrap_or_default();
+        let proof_line = d
+            .proof_status
+            .as_ref()
+            .map(|ps| format!("<p class=\"mut\">Proof: {}</p>", esc(ps)))
+            .unwrap_or_default();
         waiting.push_str(&format!(
             "<div class=\"card verdict-card\">\
-             <p class=\"meta\"><span class=\"pill\">{}</span> {} · waiting {}</p>\
-             <h2 class=\"vtitle\">{}</h2><p class=\"ctx\">{}</p>{}{}</div>",
+             <p class=\"meta\"><span class=\"pill\">{}</span> {} · waiting {}{}</p>\
+             <h2 class=\"vtitle\">{}</h2><p class=\"ctx\">{}</p>{}{}{}</div>",
             esc(&d.urgency),
             esc(&d.agent),
             esc(&d.waiting),
+            countdown,
             esc(&d.title),
             esc(&d.context),
             options,
+            proof_line,
             actions
         ));
     }
@@ -403,6 +723,38 @@ fn brief_page_result(
             esc(r.doing.as_deref().unwrap_or("idle"))
         ));
     }
+    let alerts = alert_settings(conn);
+    let suppressed = suppression_reason(&alerts, db::now_local());
+    let alert_state = match suppressed {
+        Some("snoozed") => format!(
+            "Snoozed until {} — no phone alerts.",
+            esc(&alerts.snooze_until)
+        ),
+        Some(_) => "Quiet hours are on right now — no phone alerts.".to_string(),
+        None => "Alerts on (while this app is open; each decision alerts once).".to_string(),
+    };
+    let settings_card = format!(
+        "<div class=\"card settings\"><h2>Phone alerts</h2><p class=\"mut\">{}</p>\
+         <form method=\"POST\" action=\"/api/settings\">\
+         <label>Quiet hours from</label><input type=\"time\" name=\"quiet_start\" value=\"{}\">\
+         <label>until</label><input type=\"time\" name=\"quiet_end\" value=\"{}\">\
+         <label>Only alert after a decision has waited (minutes, 0 = right away)</label>\
+         <input type=\"number\" name=\"notify_min_minutes\" min=\"0\" max=\"1440\" value=\"{}\">\
+         <div class=\"row\"><button class=\"small\" type=\"submit\">Save alert settings</button></div></form>\
+         <form method=\"POST\" action=\"/api/settings\"><div class=\"row\">\
+         <span class=\"mut\">Snooze alerts:</span>\
+         <button class=\"small\" name=\"snooze_hours\" value=\"1\">1h</button>\
+         <button class=\"small\" name=\"snooze_hours\" value=\"4\">4h</button>\
+         <button class=\"small\" name=\"snooze_hours\" value=\"8\">8h</button>\
+         <button class=\"small\" name=\"snooze_hours\" value=\"clear\">Wake</button>\
+         </div></form>\
+         <p class=\"mut\">Stored on this computer only. No cloud push: alerts fire while \
+         the app is open, so a locked phone stays quiet until you open it.</p></div>",
+        alert_state,
+        esc(&alerts.quiet_start),
+        esc(&alerts.quiet_end),
+        alerts.notify_min_minutes
+    );
     Ok(page(&format!(
         r##"<p class="mut">{}</p><h1>{}</h1>{}
 <h2 class="section">Waiting on you ({})</h2>{}
@@ -410,6 +762,7 @@ fn brief_page_result(
 <p class="mut">Day score · {} day streak</p></div>
 <div class="card"><h2>Today</h2><ul>{}</ul></div>
 <div class="card"><h2>Crew</h2><ul>{}</ul></div>
+{}
 <p class="mut">{} phone · LAN/Tailscale only, no cloud · Add to Home Screen to install.</p>"##,
         esc(&b.date),
         esc(&b.greeting),
@@ -420,6 +773,7 @@ fn brief_page_result(
         b.streak_days,
         today,
         boss,
+        settings_card,
         if device.can_decide {
             "Verdict"
         } else {
@@ -452,11 +806,46 @@ fn cookie_token(req: &str) -> Option<String> {
     })
 }
 
+/// application/x-www-form-urlencoded decoding (notes carry
+/// punctuation/unicode, so %XX must really decode). Invalid escapes
+/// pass through literally; invalid UTF-8 is lossy, never a panic.
+pub(crate) fn url_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(b) => {
+                        out.push(b);
+                        i += 3;
+                    }
+                    Err(_) => {
+                        out.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn form_field(body: &str, key: &str) -> Option<String> {
     body.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
-        if k == key {
-            Some(v.replace('+', " ").replace("%20", " ").trim().to_string())
+        if url_decode(k) == key {
+            Some(url_decode(v).trim().to_string())
         } else {
             None
         }
@@ -640,26 +1029,91 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
                             None,
                         ),
                     },
+                    ("GET", "/api/notify.json") => match &device {
+                        Some(_) => match notify_payload(&conn) {
+                            Ok(v) => respond(
+                                &mut stream,
+                                "200 OK",
+                                "application/json",
+                                &v.to_string(),
+                                None,
+                            ),
+                            Err(e) => respond(
+                                &mut stream,
+                                "500 Internal Server Error",
+                                "text/plain",
+                                &format!("{e:#}"),
+                                None,
+                            ),
+                        },
+                        None => respond(
+                            &mut stream,
+                            "401 Unauthorized",
+                            "text/plain",
+                            "pair this phone first",
+                            None,
+                        ),
+                    },
+                    ("POST", "/api/settings") => match &device {
+                        Some(_) => match save_alert_settings(&conn, &body) {
+                            Ok(()) => respond_loc(&mut stream, "/"),
+                            Err(e) => respond(
+                                &mut stream,
+                                "400 Bad Request",
+                                "text/plain",
+                                &format!("{e:#}"),
+                                None,
+                            ),
+                        },
+                        None => respond(
+                            &mut stream,
+                            "401 Unauthorized",
+                            "text/plain",
+                            "pair this phone first",
+                            None,
+                        ),
+                    },
                     ("POST", "/api/decide") => match &device {
                         Some(d) => {
                             let id: i64 = form_field(&body, "id")
                                 .and_then(|v| v.parse().ok())
                                 .unwrap_or(0);
                             let action = form_field(&body, "action").unwrap_or_default();
-                            match decide_from_phone(&conn, d, id, &action) {
+                            let note = form_field(&body, "note");
+                            let confirmed = form_field(&body, "confirm").as_deref() == Some("1");
+                            match decide_from_phone(
+                                &conn,
+                                d,
+                                id,
+                                &action,
+                                note.as_deref(),
+                                confirmed,
+                            ) {
                                 Ok(status) => {
                                     respond_loc(&mut stream, &format!("/?decided={status}&id={id}"))
                                 }
                                 Err(e) => {
                                     let msg = format!("{e:#}");
-                                    let code = if msg.contains("report-only") {
-                                        "403 Forbidden"
-                                    } else if msg.contains("already decided") {
-                                        "409 Conflict"
+                                    if msg.starts_with("confirm-required") {
+                                        // Asymmetric friction, step 2.
+                                        let html = confirm_page(&conn, id, note.as_deref());
+                                        respond(
+                                            &mut stream,
+                                            "200 OK",
+                                            "text/html; charset=utf-8",
+                                            &html,
+                                            None,
+                                        );
                                     } else {
-                                        "400 Bad Request"
-                                    };
-                                    respond(&mut stream, code, "text/plain", &msg, None);
+                                        let code = if msg.contains("report-only") {
+                                            "403 Forbidden"
+                                        } else if msg.contains("already decided") {
+                                            "409 Conflict"
+                                        } else {
+                                            "400 Bad Request"
+                                        };
+                                        respond(&mut stream, code, "text/plain", &msg, None);
+                                    }
                                 }
                             }
                         }
@@ -723,4 +1177,241 @@ fn respond(
         "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n{location}{cookie_h}Cache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+             kind TEXT NOT NULL, agent_id INTEGER, project TEXT,
+             payload_json TEXT NOT NULL DEFAULT '{}', prev_hash TEXT, entry_hash TEXT);
+             CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE agents(id INTEGER PRIMARY KEY, name TEXT);
+             CREATE TABLE decisions(id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL,
+             title TEXT NOT NULL, context TEXT NOT NULL DEFAULT '',
+             urgency TEXT NOT NULL DEFAULT 'normal', status TEXT NOT NULL DEFAULT 'pending',
+             answer TEXT, created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn add_decision(conn: &Connection, urgency: &str, created_at: &str) -> i64 {
+        conn.execute(
+            "INSERT INTO decisions(agent_id,title,urgency,created_at) VALUES(1,'Ship it?',?1,?2)",
+            params![urgency, created_at],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn note_parsing_trims_caps_and_rejects_empty() {
+        assert_eq!(parse_note(None), None);
+        assert_eq!(parse_note(Some("   \n\t ")), None);
+        assert_eq!(
+            parse_note(Some("  too   risky\n now ")).as_deref(),
+            Some("too risky now")
+        );
+        assert_eq!(parse_note(Some(&"x".repeat(900))).unwrap().len(), 500);
+    }
+
+    #[test]
+    fn form_decoding_handles_notes() {
+        assert_eq!(url_decode("too+risky%21+%E2%9C%93"), "too risky! ✓");
+        assert_eq!(url_decode("100%zz"), "100%zz");
+        assert_eq!(
+            form_field("id=3&note=wait%20for%20QA%2C+please", "note").as_deref(),
+            Some("wait for QA, please")
+        );
+    }
+
+    #[test]
+    fn quiet_hours_wrap_and_off() {
+        let (s, e) = (parse_hm("22:00").unwrap(), parse_hm("07:00").unwrap());
+        assert!(in_quiet_hours(parse_hm("23:30").unwrap(), s, e));
+        assert!(in_quiet_hours(parse_hm("06:59").unwrap(), s, e));
+        assert!(!in_quiet_hours(parse_hm("07:00").unwrap(), s, e));
+        assert!(!in_quiet_hours(parse_hm("12:00").unwrap(), s, e));
+        let (s, e) = (parse_hm("09:00").unwrap(), parse_hm("17:00").unwrap());
+        assert!(in_quiet_hours(parse_hm("09:00").unwrap(), s, e));
+        assert!(!in_quiet_hours(parse_hm("17:00").unwrap(), s, e));
+        assert!(!in_quiet_hours(600, 600, 600)); // start == end = off
+        assert_eq!(parse_hm("24:00"), None);
+        assert_eq!(parse_hm("9:00"), None);
+        assert_eq!(parse_hm(""), None);
+    }
+
+    #[test]
+    fn snooze_and_min_wait() {
+        assert!(is_snoozed(
+            "2027-01-01 10:00:00",
+            Some("2027-01-01 11:00:00")
+        ));
+        assert!(!is_snoozed(
+            "2027-01-01 11:00:00",
+            Some("2027-01-01 11:00:00")
+        ));
+        assert!(!is_snoozed("2027-01-01 10:00:00", Some("")));
+        assert!(!is_snoozed("2027-01-01 10:00:00", None));
+        assert!(waited_long_enough(
+            "2027-01-01 10:00:00",
+            "2027-01-01 10:05:00",
+            5
+        ));
+        assert!(!waited_long_enough(
+            "2027-01-01 10:00:00",
+            "2027-01-01 10:04:59",
+            5
+        ));
+        assert!(waited_long_enough(
+            "2027-01-01 10:00:00",
+            "2027-01-01 10:00:00",
+            0
+        ));
+    }
+
+    #[test]
+    fn dedup_key_is_stable_per_decision() {
+        assert_eq!(dedup_key(42), "decision:42");
+        assert_ne!(dedup_key(42), dedup_key(43));
+    }
+
+    #[test]
+    fn deny_with_note_records_answer_and_actor() {
+        let conn = test_conn();
+        let id = add_decision(&conn, "high", "2027-01-01 10:00:00");
+        let phone = Device {
+            id: 7,
+            can_decide: true,
+        };
+        // Reject stays one tap even at high urgency.
+        let st =
+            decide_from_phone(&conn, &phone, id, "reject", Some(" wait for QA "), false).unwrap();
+        assert_eq!(st, "rejected");
+        let (status, answer, by): (String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT status,answer,decided_by FROM decisions WHERE id=?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(status, "rejected");
+        assert_eq!(answer.as_deref(), Some("wait for QA"));
+        assert_eq!(by.as_deref(), Some("phone#7"));
+        let payload: String = conn
+            .query_row(
+                "SELECT payload_json FROM events ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(payload.contains("\"actor\":\"phone#7\""), "{payload}");
+        assert!(payload.contains("wait for QA"), "{payload}");
+    }
+
+    #[test]
+    fn high_approve_needs_confirm_normal_does_not() {
+        let conn = test_conn();
+        let phone = Device {
+            id: 1,
+            can_decide: true,
+        };
+        let high = add_decision(&conn, "high", "2027-01-01 10:00:00");
+        let err = decide_from_phone(&conn, &phone, high, "approve", None, false).unwrap_err();
+        assert!(format!("{err:#}").starts_with("confirm-required"));
+        // Still pending after the refused tap.
+        let st: String = conn
+            .query_row(
+                "SELECT status FROM decisions WHERE id=?1",
+                params![high],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(st, "pending");
+        assert_eq!(
+            decide_from_phone(&conn, &phone, high, "approve", Some("ignored"), true).unwrap(),
+            "approved"
+        );
+        // Approve never records the note field.
+        let answer: Option<String> = conn
+            .query_row(
+                "SELECT answer FROM decisions WHERE id=?1",
+                params![high],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(answer, None);
+        let normal = add_decision(&conn, "normal", "2027-01-01 10:00:00");
+        assert_eq!(
+            decide_from_phone(&conn, &phone, normal, "approve", None, false).unwrap(),
+            "approved"
+        );
+    }
+
+    #[test]
+    fn report_only_cannot_decide() {
+        let conn = test_conn();
+        let id = add_decision(&conn, "normal", "2027-01-01 10:00:00");
+        let phone = Device {
+            id: 2,
+            can_decide: false,
+        };
+        assert!(decide_from_phone(&conn, &phone, id, "reject", Some("no"), true).is_err());
+        assert!(decide_from_phone(&conn, &phone, id, "approve", None, true).is_err());
+    }
+
+    #[test]
+    fn settings_round_trip_and_validation() {
+        let conn = test_conn();
+        save_alert_settings(
+            &conn,
+            "quiet_start=22%3A00&quiet_end=07%3A00&notify_min_minutes=10",
+        )
+        .unwrap();
+        let s = alert_settings(&conn);
+        assert_eq!(s.quiet_start, "22:00");
+        assert_eq!(s.quiet_end, "07:00");
+        assert_eq!(s.notify_min_minutes, 10);
+        assert!(
+            save_alert_settings(&conn, "quiet_start=22%3A00&quiet_end=&notify_min_minutes=0")
+                .is_err()
+        );
+        assert!(
+            save_alert_settings(&conn, "quiet_start=&quiet_end=&notify_min_minutes=9999").is_err()
+        );
+        save_alert_settings(&conn, "snooze_hours=4").unwrap();
+        assert!(is_snoozed(
+            &db::ts(db::now_local()),
+            Some(&alert_settings(&conn).snooze_until)
+        ));
+        save_alert_settings(&conn, "snooze_hours=clear").unwrap();
+        assert!(!is_snoozed(
+            &db::ts(db::now_local()),
+            Some(&alert_settings(&conn).snooze_until)
+        ));
+    }
+
+    #[test]
+    fn notify_payload_respects_snooze_and_min_wait() {
+        let conn = test_conn();
+        add_decision(&conn, "normal", "2020-01-01 00:00:00");
+        let v = notify_payload(&conn).unwrap();
+        assert_eq!(v["notify"].as_array().unwrap().len(), 1);
+        assert_eq!(v["notify"][0]["key"], "decision:1");
+        // Fresh decision + 60m min-wait: only the old one notifies.
+        add_decision(&conn, "normal", &db::ts(db::now_local()));
+        db::set_setting(&conn, KEY_NOTIFY_MIN_MINUTES, "60").unwrap();
+        let v = notify_payload(&conn).unwrap();
+        assert_eq!(v["notify"].as_array().unwrap().len(), 1);
+        // Snooze suppresses everything, with a reason.
+        save_alert_settings(&conn, "snooze_hours=1").unwrap();
+        let v = notify_payload(&conn).unwrap();
+        assert_eq!(v["notify"].as_array().unwrap().len(), 0);
+        assert_eq!(v["suppressed"], "snoozed");
+    }
 }

@@ -1,0 +1,3 @@
+Not attaching that yet — the corner shows a real name, an email and a token. That is personal data in a public post.
+I scrubbed it and re-captured with generic demo data instead. Removed: the name, email and token in the top corner.
+Want to see the clean version before it goes on the post?

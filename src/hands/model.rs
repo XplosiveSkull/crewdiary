@@ -13,6 +13,18 @@ pub enum Role {
 }
 
 impl Role {
+    pub fn parse(s: &str) -> Option<Role> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "button" => Some(Role::Button),
+            "textfield" | "text" | "field" => Some(Role::TextField),
+            "password" | "passwordfield" => Some(Role::PasswordField),
+            "toggle" | "switch" => Some(Role::Toggle),
+            "link" => Some(Role::Link),
+            "label" => Some(Role::Label),
+            "listitem" | "item" => Some(Role::ListItem),
+            _ => None,
+        }
+    }
     pub fn as_str(&self) -> &'static str {
         match self {
             Role::Button => "button",
@@ -26,6 +38,61 @@ impl Role {
     }
 }
 
+/// On-screen rectangle. Part of an element's approved identity: the
+/// pre-input guard compares bounds before any click/type lands, so a
+/// layout shift between snapshot and act blocks the input.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Bounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Bounds {
+    pub fn new(x: i32, y: i32, width: i32, height: i32) -> Bounds {
+        Bounds {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+impl std::fmt::Display for Bounds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "({},{},{}x{})", self.x, self.y, self.width, self.height)
+    }
+}
+
+/// Labels that mark a field secret even when its role is a plain text
+/// field (API tokens, PINs…). Secret values never leave the machine:
+/// they are erased from snapshots, diffs and the audit ledger.
+pub fn label_looks_secret(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "password",
+        "passcode",
+        "secret",
+        "api key",
+        "api-key",
+        "apikey",
+        "access token",
+        "auth token",
+        "private key",
+        "card pin",
+        " pin",
+        "otp",
+        "one-time code",
+        "recovery code",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+        || n == "pin"
+        || n.ends_with(" token")
+}
+
 #[derive(Clone, Debug)]
 pub struct Element {
     pub id: String,
@@ -36,6 +103,10 @@ pub struct Element {
     pub value: String,
     pub enabled: bool,
     pub on: bool, // toggle state
+    pub bounds: Bounds,
+    /// Explicit secret flag (in addition to password role / secret
+    /// label). Secret values are always erased before output.
+    pub secret: bool,
 }
 
 impl Element {
@@ -47,15 +118,20 @@ impl Element {
             value: String::new(),
             enabled: true,
             on: false,
+            bounds: Bounds::default(),
+            secret: role == Role::PasswordField || label_looks_secret(name),
         }
     }
     pub fn is_password(&self) -> bool {
         self.role == Role::PasswordField
     }
-    /// A copy safe to show/log/send anywhere: password values erased.
+    pub fn is_secret(&self) -> bool {
+        self.secret || self.is_password() || label_looks_secret(&self.name)
+    }
+    /// A copy safe to show/log/send anywhere: secret values erased.
     pub fn redacted(&self) -> Element {
         let mut e = self.clone();
-        if e.is_password() {
+        if e.is_secret() {
             e.value = String::new();
         }
         e
@@ -87,6 +163,10 @@ pub enum ActionKind {
     Click,
     TypeText(String),
     Toggle,
+    /// Pull a background window to the front / steal keyboard focus
+    /// from whatever the boss is doing. Classified risky: it always
+    /// needs a verdict (see risk::classify).
+    StealFocus,
 }
 
 #[derive(Clone, Debug)]
@@ -125,6 +205,28 @@ impl Action {
             element_name: el.name.clone(),
             kind: ActionKind::Toggle,
             describe: format!("Toggle \"{}\" in {}", el.name, app),
+        }
+    }
+    pub fn steal_focus(app: &str, el: &Element) -> Action {
+        Action {
+            app: app.into(),
+            element_id: el.id.clone(),
+            element_name: el.name.clone(),
+            kind: ActionKind::StealFocus,
+            describe: format!(
+                "Bring {} to the front (background steal) at \"{}\"",
+                app, el.name
+            ),
+        }
+    }
+    /// Describe with typed text hidden — the only form allowed in the
+    /// audit ledger / diary. Typed text may be a pasted secret.
+    pub fn describe_redacted(&self) -> String {
+        match &self.kind {
+            ActionKind::TypeText(_) => {
+                format!("Type \"…\" into \"{}\" in {}", self.element_name, self.app)
+            }
+            _ => self.describe.clone(),
         }
     }
 }

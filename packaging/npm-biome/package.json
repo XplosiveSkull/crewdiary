@@ -1,0 +1,20 @@
+{
+  "name": "crewdiary",
+  "version": "0.21.0",
+  "description": "You don't manage tasks anymore. You manage a crew. Local-first diary + approval gate + BossBook rules + hands.",
+  "license": "MIT",
+  "homepage": "https://github.com/XplosiveSkull/crewdiary",
+  "repository": { "type": "git", "url": "git+https://github.com/XplosiveSkull/crewdiary.git" },
+  "keywords": ["ai-agents", "journal", "planner", "approval", "local-first", "bossbook"],
+  "bin": { "crewdiary": "bin/crewdiary.js" },
+  "files": ["bin/", "README.md"],
+  "engines": { "node": ">=16" },
+  "optionalDependencies": {
+    "@crewdiary/cli-darwin-arm64": "0.21.0",
+    "@crewdiary/cli-darwin-x64": "0.21.0",
+    "@crewdiary/cli-linux-x64": "0.21.0",
+    "@crewdiary/cli-linux-x64-musl": "0.21.0",
+    "@crewdiary/cli-linux-arm64": "0.21.0",
+    "@crewdiary/cli-win32-x64": "0.21.0"
+  }
+}

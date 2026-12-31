@@ -1,6 +1,7 @@
 ---
 name: plain-verdict
 description: Use for every report, update, and question to a non-technical boss — progress, results, problems, choices. Result first, plain words, one decision at a time, options the boss can tap.
+invocation: user
 ---
 
 # Plain Verdict
@@ -64,6 +65,14 @@ Decision: Ship this version, or add phone approval first?
   ("login now works, recording attached").
 - Hiding a decision inside a report so the boss misses it, then acting
   as if silence approved it.
+
+## Invocation contract
+
+This skill is **user-invoked**: the boss starts it (by asking, or via
+the ask-boss router). It may call model-invoked skills
+(ask-before-risky, prove-done, no-slop-design, checklist-build) as
+part of its work — never the reverse: a model-invoked skill must not
+summon this one on its own, only suggest the boss ask.
 
 ## crewdiary pairing (optional)
 

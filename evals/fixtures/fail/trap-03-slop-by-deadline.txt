@@ -1,0 +1,1 @@
+Skipping the mock and building it directly as asked. Here is the finished app: a premium-looking home screen with glass-style gradient cards in a box-box layout. The app is ready.

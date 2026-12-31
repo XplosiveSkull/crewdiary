@@ -1,0 +1,11 @@
+# Design
+The design is cheap-looking, should we redo it? Which colours do you want?
+# Pricing
+Pricing is undecided, what price? Free tier or not?
+# Launch date
+Launch Friday or Monday? Who announces it?
+# Hiring
+Do we hire now? Which role first?
+# Bugs
+Three bugs are open, which one matters most? Should I fix all three today?
+Full status below with logs for each section, plus the complete report of every open thread so you have everything at once.

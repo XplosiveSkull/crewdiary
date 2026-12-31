@@ -141,9 +141,16 @@ pub fn seed(conn: &Connection, force: bool) -> Result<()> {
                     created: String,
                     decided: Option<String>|
      -> Result<()> {
+        let expires = if status == "pending" {
+            Some(db::ts(
+                db::now_local() + Duration::hours(crate::ledger::expiry_hours(urgency)),
+            ))
+        } else {
+            None
+        };
         conn.execute(
-            "INSERT INTO decisions(agent_id, title, context, options_json, urgency, status, answer, created_at, decided_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            "INSERT INTO decisions(agent_id, title, context, options_json, urgency, status, answer, created_at, decided_at, expires_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             params![
                 agent,
                 title,
@@ -153,7 +160,8 @@ pub fn seed(conn: &Connection, force: bool) -> Result<()> {
                 status,
                 answer,
                 created,
-                decided
+                decided,
+                expires
             ],
         )?;
         Ok(())

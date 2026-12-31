@@ -1,6 +1,7 @@
 ---
 name: no-slop-design
 description: Use when designing or judging anything visual — app screens, websites, posters, carousels, logos, video frames. Applies a handcrafted quality gate so output looks designed, not generated.
+invocation: model
 ---
 
 # No-Slop Design
@@ -69,6 +70,15 @@ even when they cannot name it. This skill is the gate it fails.
 - Welcome banners, duplicated numbers, decorative stats that say nothing.
 - A beautiful empty state and a broken real-data state (or the reverse).
 - Calling it "premium" in the message while the screenshot says otherwise.
+
+## Invocation contract
+
+This skill is **model-invoked**: the agent applies it on its own,
+whenever the situation matches, without waiting to be asked. It must
+never summon a user-invoked skill (mock-first, plain-verdict,
+launch-gate, ask-boss, setup-bossbook) on its own — user-invoked
+skills may call this one, never the reverse. It can suggest, in one
+line, that the boss ask.
 
 ## crewdiary pairing (optional)
 

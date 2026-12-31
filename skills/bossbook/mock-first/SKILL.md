@@ -1,6 +1,7 @@
 ---
 name: mock-first
 description: Use before building or changing anything the boss will see — screens, pages, posters, carousels, videos, logos, layouts. Show a mock and get a verdict before writing production code or generating final assets.
+invocation: user
 ---
 
 # Mock First
@@ -68,6 +69,14 @@ a data migration. If in doubt, mock it — a mock is cheaper than a rebuild.
 - Three options that differ only in accent colour.
 - Quietly changing the design during the build because it was "easier".
 - Asking the boss to imagine it: "picture a blue header here…" — draw it.
+
+## Invocation contract
+
+This skill is **user-invoked**: the boss starts it (by asking, or via
+the ask-boss router). It may call model-invoked skills
+(ask-before-risky, prove-done, no-slop-design, checklist-build) as
+part of its work — never the reverse: a model-invoked skill must not
+summon this one on its own, only suggest the boss ask.
 
 ## crewdiary pairing (optional)
 

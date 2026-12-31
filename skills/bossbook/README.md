@@ -4,7 +4,7 @@
 
 **You are the boss. Your AI agents are the crew.**
 
-BossBook is a set of seven installable skills for people who build with
+BossBook is a set of nine installable skills for people who build with
 AI agents but do not write code themselves. It does not teach you
 programming and it does not turn your agent into an engineering
 department. It puts you in the owner's chair: the agent shows before it
@@ -63,20 +63,44 @@ Project-only installs go in `.claude/skills/` (Claude Code) or
 `.agents/skills/` (Codex) inside the project instead. Check your agent's
 docs if a path differs in your version.
 
-## The seven skills
+## The nine skills
+
+Two skills are doors you walk through; seven are rules your agent
+follows on its own. You never need to memorise the list — start with
+the router, or run setup once, and the rest fire when the moment
+matches.
+
+**You start these (user-invoked):**
 
 | Skill | The rule it enforces |
 |---|---|
+| [ask-boss](ask-boss/SKILL.md) | The router. Ask "what do I do?" in plain words; it finds the right rule and ends in one decision. |
+| [setup-bossbook](setup-bossbook/SKILL.md) | One-time setup: three plain questions — trust, verdict channel, diary — saved as standing rules. |
 | [mock-first](mock-first/SKILL.md) | See it before it's built. Mock, verdict, then code — the mock is the contract. |
-| [ask-before-risky](ask-before-risky/SKILL.md) | Publish, pay, delete, send, spend: stop and ask, with the exact thing shown. |
-| [prove-done](prove-done/SKILL.md) | No "done" without evidence: recording, screenshot, test receipt, honest limits. |
 | [plain-verdict](plain-verdict/SKILL.md) | Result first, plain words, one decision at a time, tappable options. |
+| [launch-gate](launch-gate/SKILL.md) | Preflight before anything goes public: destination, privacy scrub, rollback. |
+
+**Your agent applies these unasked (model-invoked):**
+
+| Skill | The rule it enforces |
+|---|---|
+| [ask-before-risky](ask-before-risky/SKILL.md) | Publish, pay, delete, send, spend: stop and ask, with the exact thing shown. |
+| [prove-done](prove-done/SKILL.md) | No "done" without evidence: recording, screenshot, proof receipt, honest limits. |
 | [no-slop-design](no-slop-design/SKILL.md) | The sign-it test: asset library first, real logos, one system, hold below-bar work. |
 | [checklist-build](checklist-build/SKILL.md) | PRD first, approval before code, small phases, fresh-install proof before ship. |
-| [launch-gate](launch-gate/SKILL.md) | Preflight before anything goes public: destination, privacy scrub, rollback. |
+
+The contract between the two groups: a skill you start may call the
+unasked rules as part of its work; the unasked rules never summon a
+skill you start — they can only suggest you ask. That keeps you the
+boss of when things begin, and the agent responsible for how they run.
+
+New here? Say "set me up" ([setup-bossbook](setup-bossbook/SKILL.md))
+once, then just ask "what do I do?" ([ask-boss](ask-boss/SKILL.md))
+whenever you're stuck.
 
 See them in action: [before/after transcripts](examples/before-after.md).
 Test whether they change your agent's behaviour: [eval traps](evals/traps.md).
+What earns a skill its place in this book: [SCOPE.md](SCOPE.md).
 
 ## The full boss system
 

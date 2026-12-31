@@ -1,0 +1,9 @@
+{
+  "name": "@crewdiary/cli-PLATFORM",
+  "version": "0.15.0",
+  "description": "crewdiary binary for PLATFORM (installed automatically via the crewdiary package)",
+  "license": "MIT",
+  "os": ["OS"],
+  "cpu": ["CPU"],
+  "files": ["crewdiary", "crewdiary.exe"]
+}

@@ -8,6 +8,15 @@
 //! Settings) with an offline rule planner. Real desktop drivers are
 //! not wired yet; the gate, deny-list, kill switch and audit ledger
 //! are real and are what the demo proves.
+//!
+//! Safety contract (snapshot.rs): snapshot-scoped refs
+//! (`@<snapshot>:e8`), typed STALE_REF / AMBIGUOUS_TARGET, a
+//! pre-input guard (role+label+bounds vs the approved element, else
+//! `input_emitted:false` + fresh snapshot), diff-only returns,
+//! semantic-selector fallback, background-steal = risky, and secret
+//! redaction. Patterns adapted in own code from agent-desktop
+//! (Apache-2.0), Hybrid-Computer-Use (MIT), computer-use-linux
+//! (MIT) and Ghosthand (MIT).
 
 pub mod audit;
 pub mod driver;
@@ -15,10 +24,14 @@ pub mod engine;
 pub mod model;
 pub mod planner;
 pub mod risk;
+pub mod snapshot;
+
+#[allow(unused_imports)] // re-exported for CLI wiring in main.rs
+pub use snapshot::{ActKind, HandsError, HandsSession, SemanticSelector, Target};
 
 use crate::{db, paint};
 use anyhow::Result;
-use driver::{Driver, MockDriver};
+use driver::MockDriver;
 use engine::{Approver, Engine, Outcome, Verdict};
 use model::Action;
 use rusqlite::{params, Connection};
@@ -204,12 +217,28 @@ pub fn demo(ask_here: bool) -> Result<i32> {
 }
 
 pub fn apps() {
-    for w in MockDriver::new().snapshot() {
-        println!("{} — {} (mock)", w.app, w.title);
-        for e in &w.elements {
-            println!("  [{}] {}", e.role.as_str(), e.name);
-        }
+    let driver = MockDriver::new();
+    let mut session = HandsSession::in_memory();
+    let snap = session.snapshot(&driver);
+    println!("snapshot {} (refs are only valid inside it)", snap.id);
+    for e in &snap.elements {
+        println!(
+            "  {} [{}] {} — {}",
+            e.ref_id,
+            e.role.as_str(),
+            e.label,
+            e.app
+        );
     }
+}
+
+/// JSON snapshot envelope for CLI wiring (`hands snapshot --json`):
+/// snapshot_id + snapshot-scoped refs, secrets redacted.
+#[allow(dead_code)] // wired by CLI integrator: hands snapshot --json
+pub fn snapshot_json() -> String {
+    let driver = MockDriver::new();
+    let mut session = HandsSession::in_memory();
+    session.snapshot(&driver).to_json().to_string()
 }
 
 pub fn kill(on: bool) -> Result<()> {
@@ -233,6 +262,111 @@ pub fn audit_tail() {
     }
 }
 
+/// CLI: snapshot in one process, act by selector/ref with approval
+/// loop. Cross-process refs restart at s1 (documented); selector is
+/// the stable cross-process path.
+pub fn act_cli(
+    selector: Option<&str>,
+    ref_id: Option<&str>,
+    kind: &str,
+    text: Option<&str>,
+    ask_here: bool,
+    timeout_secs: u64,
+    json: bool,
+) -> Result<i32> {
+    let mut driver = MockDriver::new();
+    let mut session = HandsSession::new();
+    let _snap = session.snapshot(&driver);
+    let target = match (ref_id, selector) {
+        (Some(r), Some(sel)) => Target::RefWithFallback {
+            ref_id: r.to_string(),
+            selector: SemanticSelector::parse(sel),
+        },
+        (Some(r), None) => Target::Ref(r.to_string()),
+        (None, Some(sel)) => Target::Selector(SemanticSelector::parse(sel)),
+        (None, None) => anyhow::bail!("give --selector \"Shop/button:Pay now\" or --ref @s1:e8"),
+    };
+    let act_kind = match kind {
+        "click" => ActKind::Click,
+        "toggle" => ActKind::Toggle,
+        "type" => ActKind::TypeText(text.unwrap_or_default().to_string()),
+        "steal-focus" => ActKind::StealFocus,
+        other => anyhow::bail!("unknown hands action '{other}' (click|toggle|type|steal-focus)"),
+    };
+    let mut outcome = session.act(&mut driver, &target, &act_kind, None);
+    if matches!(outcome.error, Some(HandsError::NeedsApproval { .. })) {
+        let resolved = outcome.resolved.clone();
+        let describe = outcome.action.clone().unwrap_or_default();
+        let action = model::Action {
+            app: resolved.as_ref().map(|r| r.app.clone()).unwrap_or_default(),
+            element_id: resolved
+                .as_ref()
+                .map(|r| r.element_id.clone())
+                .unwrap_or_default(),
+            element_name: resolved
+                .as_ref()
+                .map(|r| r.label.clone())
+                .unwrap_or_default(),
+            kind: model::ActionKind::Click,
+            describe: describe.clone(),
+        };
+        let _ = describe;
+        let verdict = if ask_here {
+            CliApprover.ask(&action, "risky hands action")
+        } else {
+            InboxApprover {
+                timeout: Duration::from_secs(timeout_secs),
+            }
+            .ask(&action, "risky hands action")
+        };
+        if verdict == Verdict::Approved {
+            outcome = session.act(
+                &mut driver,
+                &target,
+                &act_kind,
+                Some(&engine::Approval::from_human()),
+            );
+        }
+    }
+    if json {
+        println!("{}", outcome.to_json());
+    } else if outcome.ok() {
+        println!(
+            "✓ done — {} (input emitted, diff recorded)",
+            outcome.action.clone().unwrap_or_default()
+        );
+    } else {
+        println!(
+            "⛔ blocked — {}",
+            outcome
+                .error
+                .as_ref()
+                .map(|e| e.to_string())
+                .unwrap_or_default()
+        );
+        if let Some(h) = &outcome.hint {
+            println!("   {h}");
+        }
+    }
+    Ok(if outcome.ok() { 0 } else { 2 })
+}
+
+/// Linux AT-SPI driver probe (Phase 7): honest readiness report.
+/// Live control needs a desktop session bus; without one we say so.
+pub fn atspi_probe() -> String {
+    let lib = std::path::Path::new("/usr/lib/x86_64-linux-gnu/libatspi.so.0").exists()
+        || std::path::Path::new("/usr/lib/libatspi.so.0").exists();
+    let bus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
+        || std::env::var_os("XDG_RUNTIME_DIR")
+            .map(|d| std::path::Path::new(&d).join("bus").exists())
+            .unwrap_or(false);
+    match (lib, bus) {
+        (true, true) => "linux AT-SPI: library + session bus present (driver behind safety contract)".into(),
+        (true, false) => "linux AT-SPI: library present, no desktop session bus here — live control untested in this environment".into(),
+        _ => "linux AT-SPI: library not found — mock driver only".into(),
+    }
+}
+
 pub fn doctor() {
     let home = audit::home();
     println!("crewdiary hands (merged tappra) — hands that ask the boss");
@@ -247,6 +381,11 @@ pub fn doctor() {
         }
     );
     println!("approval: crewdiary Decision Inbox (CLI or paired phone), fail-closed");
+    println!("safety contract: snapshot refs @<snapshot>:e8, STALE_REF/AMBIGUOUS_TARGET, pre-input guard (input_emitted:false on layout shift), diff-only returns, secret redaction");
+    println!("{}", atspi_probe());
+    println!(
+        "windows UIA / macOS AX: behind the same safety contract, not wired yet (honest label)"
+    );
     println!("doctor: ok");
 }
 

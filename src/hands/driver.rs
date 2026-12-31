@@ -1,7 +1,7 @@
 //! Driver trait + mock driver (3 realistic apps) for Linux/demo/testing.
 //! The Windows driver lives in `windows.rs`, cfg-gated.
 
-use crate::hands::model::{Action, ActionKind, Element, Role, Window};
+use crate::hands::model::{Action, ActionKind, Bounds, Element, Role, Window};
 
 pub trait Driver {
     #[allow(dead_code)]
@@ -64,14 +64,61 @@ impl MockDriver {
                 button("delete", "Delete account"),
             ],
         };
+        let mut windows = vec![mail, shop, settings];
+        // Deterministic bounds per element so the pre-input guard has
+        // a real rectangle to compare (and layout shift can move it).
+        for (wi, w) in windows.iter_mut().enumerate() {
+            for (ei, e) in w.elements.iter_mut().enumerate() {
+                e.bounds = Bounds::new(16 + wi as i32 * 420, 80 + ei as i32 * 48, 320, 40);
+            }
+        }
         MockDriver {
-            windows: vec![mail, shop, settings],
+            windows,
             log: Vec::new(),
         }
     }
 
     fn window_mut(&mut self, app: &str) -> Option<&mut Window> {
         self.windows.iter_mut().find(|w| w.app == app)
+    }
+
+    /// Test/demo hook: the layout shifts between snapshot and act —
+    /// the target swaps bounds with its neighbour (classic "Save
+    /// moved, Delete is now under the cursor"). The guarded act path
+    /// must emit NO input when this happens. Deliberately not logged
+    /// in `log`: nothing was clicked.
+    pub fn simulate_layout_shift(&mut self, app: &str, element_id: &str) -> bool {
+        let Some(win) = self.window_mut(app) else {
+            return false;
+        };
+        let Some(i) = win.elements.iter().position(|e| e.id == element_id) else {
+            return false;
+        };
+        if win.elements.len() < 2 {
+            return false;
+        }
+        let j = if i + 1 < win.elements.len() {
+            i + 1
+        } else {
+            i - 1
+        };
+        let (a, b) = (win.elements[i].bounds, win.elements[j].bounds);
+        win.elements[i].bounds = b;
+        win.elements[j].bounds = a;
+        true
+    }
+
+    /// Move one element by (dx, dy) — finer layout-shift control.
+    pub fn move_element(&mut self, app: &str, element_id: &str, dx: i32, dy: i32) -> bool {
+        let Some(win) = self.window_mut(app) else {
+            return false;
+        };
+        let Some(el) = win.elements.iter_mut().find(|e| e.id == element_id) else {
+            return false;
+        };
+        el.bounds.x += dx;
+        el.bounds.y += dy;
+        true
     }
 }
 
@@ -111,9 +158,9 @@ impl Driver for MockDriver {
             .iter_mut()
             .find(|e| e.id == action.element_id)
             .ok_or_else(|| format!("element {} gone", action.element_id))?;
-        if el.is_password() {
+        if el.is_secret() {
             // Defence in depth: engine blocks first, driver refuses too.
-            return Err("refusing to touch a password field".into());
+            return Err("refusing to touch a secret field".into());
         }
         let outcome = match &action.kind {
             ActionKind::TypeText(text) => {
@@ -127,6 +174,9 @@ impl Driver for MockDriver {
             ActionKind::Click => {
                 // Borrow ends here; apply_click needs &mut self.
                 format!("clicked \"{}\"", el.name)
+            }
+            ActionKind::StealFocus => {
+                format!("brought {} to the front at \"{}\"", action.app, el.name)
             }
         };
         if matches!(action.kind, ActionKind::Click) {

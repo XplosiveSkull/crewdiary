@@ -26,3 +26,33 @@ unslop references credited in the project notes: heydamir/unslop
   UI icons from Lucide (ISC); agent/platform marks from Lobe Icons
   (MIT drawings) and Simple Icons (CC0 file licence), trademarks of
   their owners, identification only.
+
+## Adapted patterns (own code/words, structure credited)
+
+- **mattpocock/skills** (MIT) — BossBook skill structure: router skill,
+  setup skill, user- vs model-invoked contract, scope admission bar.
+  https://github.com/mattpocock/skills
+- **obra/superpowers** (MIT) — SessionStart bootstrap routing line.
+  https://github.com/obra/superpowers
+- **agent-done-or-not** (MIT) — proof receipt schema
+  {command, exit_code, output_sha256, epoch, label} + freshness gate.
+  https://github.com/mohamedzhioua/agent-done-or-not
+- **proof-loop** (MIT) — frozen acceptance criteria, per-criterion
+  PASS/FAIL/UNKNOWN verdicts. https://github.com/LeoStehlik/proof-loop
+- **Aegis** (MIT) — hash-chained audit ledger + fail-closed approval
+  expiry patterns. https://github.com/Justin0504/Aegis
+
+## Super App phases 2–7 additions
+- agent-desktop (Apache-2.0), Hybrid-Computer-Use (MIT),
+  computer-use-linux (MIT), Ghosthand (MIT) — hands safety-contract
+  patterns, own code.
+- Biome (MIT/Apache-2.0), cargo-dist patterns — npm platform-package
+  shape, own code.
+- Pushary / anotifier concepts (ideas only, no code, no cloud) —
+  phone alert hygiene.
+- ccstatusline (MIT) — statusline segment concept.
+- memoripy / memmesh (Apache-2.0) — precedent admission/consolidate
+  concepts, own code.
+- skillgrade (MIT), SkillEvaluator (Apache-2.0), taste-skill (MIT) —
+  eval grader + no-slop countable-test concepts, own code.
+- tlive (MIT) — Telegram notify/ask pattern, own code.

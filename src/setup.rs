@@ -93,14 +93,14 @@ PRIVACY FIRST (so you can answer if I ask): crewdiary is fully local. No account
 
 RULES YOU MUST FOLLOW:
 - Never approve your own decisions. Approving is my job, always.
-- Never edit standing orders / guidance. You read them; only I write them.
+- Never edit standing orders / guidance on your own. You read them; only I write them. One exception: setup-bossbook may write my exact dictated words into its marked block after my explicit yes, then read them back to me.
 - Never put a key, token or password in this chat, in a command, or in shell history. If a login is needed, give me the link and I do it myself.
 - Stop and ask me before any publish, push, deploy, delete or spend during setup.
 - If a step fails, diagnose it, fix what is safe, and tell me plainly what is still open. Do not fake success.
 
 STEPS:
 1. Install crewdiary, easiest first: if `crewdiary --version` already works, keep it. Else if Node is present, use `npx crewdiary` for every crewdiary command below. Else if cargo is present, `cargo install crewdiary`. If none work, tell me plainly and stop — do not install toolchains without asking.
-2. Run `crewdiary setup --yes` (or `npx crewdiary setup --yes`). One command does everything: detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one with backups, installs the BossBook rule book (7 boss skills: mock-first, ask-before-risky, prove-done, plain-verdict, no-slop-design, checklist-build, launch-gate) into each agent that has a skills folder, and writes a setup manifest (`crewdiary setup --undo` reverses all of it).
+2. Run `crewdiary setup --yes` (or `npx crewdiary setup --yes`). One command does everything: detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one with backups, installs the BossBook rule book (9 boss skills: ask-boss, setup-bossbook, mock-first, ask-before-risky, prove-done, plain-verdict, no-slop-design, checklist-build, launch-gate) into each agent that has a skills folder, and writes a setup manifest (`crewdiary setup --undo` reverses all of it).
 3. Run `crewdiary doctor` and show me the result.
 4. Prove the gate: the setup ends with a test decision waiting in my inbox. Show me it with `crewdiary inbox` and let ME approve or reject it (`crewdiary decide <id> approve`). Do not decide it yourself.
 5. Read `crewdiary guidance show` and `crewdiary brief`, then report back in plain words: which agents are connected, which are gate-capable vs report-only, what is waiting for me, and anything still open.
@@ -431,7 +431,19 @@ pub const BOSSBOOK_SKILLS: &[(&str, &str)] = &[
         "launch-gate",
         include_str!("../skills/bossbook/launch-gate/SKILL.md"),
     ),
+    (
+        "ask-boss",
+        include_str!("../skills/bossbook/ask-boss/SKILL.md"),
+    ),
+    (
+        "setup-bossbook",
+        include_str!("../skills/bossbook/setup-bossbook/SKILL.md"),
+    ),
 ];
+
+/// One-line SessionStart bootstrap routing agents to BossBook
+/// (pattern adapted from obra/superpowers, MIT).
+pub const BOSSBOOK_BOOTSTRAP: &str = "BossBook is installed: you work for a boss, not a coder. Ask before risky actions, show before shipping, prove before claiming done — route vague requests through the ask-boss skill and report to crewdiary.";
 
 /// Where an agent reads installable skills, when the convention is
 /// verified. None = we do not guess a folder; setup says so plainly.
@@ -444,7 +456,7 @@ fn bossbook_skills_dir(home: &Path, slug: &str) -> Option<PathBuf> {
     }
 }
 
-/// Install/update the 7 BossBook skills for one agent. Idempotent:
+/// Install/update the 9 BossBook skills for one agent. Idempotent:
 /// identical files are left alone, changed files are backed up via
 /// the manifest first, undo removes exactly what setup created.
 fn install_bossbook(m: &mut Manifest, home: &Path, slug: &str) -> Result<Option<usize>> {

@@ -12,11 +12,18 @@ mod hands;
 mod hook;
 mod html;
 mod journal;
+mod ledger;
 mod mcp;
 mod mobile;
 mod notify;
+#[allow(dead_code)] // admission/receipt layer wired progressively (Phase 5)
+mod precedent;
+mod proof;
 mod setup;
+mod statusline;
 mod team;
+mod telegram;
+mod tokens;
 mod tunnel;
 mod voice;
 mod widget;
@@ -302,10 +309,62 @@ enum Cmd {
         #[command(subcommand)]
         action: HandsAction,
     },
+    /// Proof receipts: frozen criteria, mechanical checks, UNPROVEN done
+    Proof {
+        #[command(subcommand)]
+        action: ProofAction,
+    },
+    /// One-line status segment for your terminal bar
+    Statusline {
+        #[arg(long)]
+        width: Option<usize>,
+        #[arg(long)]
+        agent: Option<String>,
+    },
+    /// Telegram verdict card for a pending decision (dry-run default safe)
+    Telegram {
+        #[arg(long)]
+        decision: i64,
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Demo data so the first run feels alive
     Demo {
         #[command(subcommand)]
         action: DemoAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProofAction {
+    /// Freeze acceptance criteria on a decision (boss only; --revise records a revision)
+    Freeze {
+        #[arg(long)]
+        decision: i64,
+        /// label|plain words, repeatable, e.g. --criterion "tests|all tests pass"
+        #[arg(long = "criterion")]
+        criteria: Vec<String>,
+        #[arg(long)]
+        revise: bool,
+    },
+    /// Run a check and record a receipt, e.g. proof capture --label tests --decision 3 -- cargo test
+    Capture {
+        #[arg(long)]
+        label: String,
+        #[arg(long)]
+        decision: Option<i64>,
+        #[arg(long)]
+        run: Option<i64>,
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Per-criterion PASS/FAIL/UNKNOWN for a decision (exit 2 if UNPROVEN)
+    Check {
+        #[arg(long)]
+        decision: i64,
+        /// Receipt freshness window in seconds
+        #[arg(long, default_value_t = 3600)]
+        max_age: i64,
     },
 }
 
@@ -338,6 +397,29 @@ enum HandsAction {
     Audit,
     /// Hands health check + honest limits
     Doctor,
+    /// Snapshot the desktop: refs like @s1:e8, secrets redacted
+    Snapshot {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Guarded act by selector/ref; risky moves wait for your verdict
+    Act {
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long = "ref")]
+        ref_id: Option<String>,
+        /// click | toggle | type | steal-focus
+        #[arg(long, default_value = "click")]
+        kind: String,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long)]
+        ask_here: bool,
+        #[arg(long, default_value_t = 240)]
+        timeout: u64,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -528,6 +610,11 @@ enum PrecedentAction {
     },
     Revoke {
         id: i64,
+    },
+    /// Dry-run consolidation plan (supersede-never-delete proposals)
+    Consolidate {
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
@@ -966,6 +1053,8 @@ fn run() -> Result<ExitCode> {
     if std::env::var_os("CREWDIARY_USER").is_some() {
         team::current_actor(&conn)?;
     }
+    // Fail-closed expiry: overdue asks become BLOCKED, never approved.
+    let _ = ledger::sweep_expired(&conn);
     let cmd = cli.cmd.unwrap_or(Cmd::Brief {
         json: false,
         html: None,
@@ -2189,6 +2278,39 @@ fn run() -> Result<ExitCode> {
                     engine::revoke_precedent(&conn, id, "boss")?;
                     println!("✓ precedent #{id} revoked");
                 }
+                PrecedentAction::Consolidate { dry_run } => {
+                    engine::ensure_tables(&conn)?;
+                    let mut stmt = conn.prepare(
+                        "SELECT id, agent_id, pattern, action, active, hits FROM precedent_rules ORDER BY id",
+                    )?;
+                    let rules: Vec<precedent::Rule> = stmt
+                        .query_map([], |r| {
+                            Ok(precedent::Rule {
+                                id: r.get(0)?,
+                                agent_id: r.get(1)?,
+                                pattern: r.get(2)?,
+                                action: if r.get::<_, String>(3)? == "reject" {
+                                    precedent::Action::Reject
+                                } else {
+                                    precedent::Action::Approve
+                                },
+                                active: r.get::<_, i64>(4)? != 0,
+                                hits: r.get(5)?,
+                                created_at_epoch: 0,
+                            })
+                        })?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    let proposals = precedent::plan_consolidation(&rules);
+                    if proposals.is_empty() {
+                        println!("Precedent book is tidy — no consolidation proposals.");
+                    }
+                    for p in &proposals {
+                        println!("· {p:?}");
+                    }
+                    if !dry_run && !proposals.is_empty() {
+                        println!("Dry-run only in this version: review proposals, revoke with `crewdiary precedent revoke <id>`.");
+                    }
+                }
             }
         }
         Cmd::ReportCard { file } => {
@@ -2243,6 +2365,31 @@ fn run() -> Result<ExitCode> {
                     hands::doctor();
                     0
                 }
+                HandsAction::Snapshot { json } => {
+                    if json {
+                        println!("{}", hands::snapshot_json());
+                    } else {
+                        hands::apps();
+                    }
+                    0
+                }
+                HandsAction::Act {
+                    selector,
+                    ref_id,
+                    kind,
+                    text,
+                    ask_here,
+                    timeout,
+                    json,
+                } => hands::act_cli(
+                    selector.as_deref(),
+                    ref_id.as_deref(),
+                    &kind,
+                    text.as_deref(),
+                    ask_here,
+                    timeout,
+                    json,
+                )?,
             };
             return Ok(ExitCode::from(code as u8));
         }
@@ -2260,6 +2407,128 @@ fn run() -> Result<ExitCode> {
             Some(PairAction::Scope { id, scope }) => setup::pair_scope(&conn, id, &scope)?,
             Some(PairAction::Revoke { id }) => setup::pair_revoke(&conn, id)?,
         },
+        Cmd::Proof { action } => match action {
+            ProofAction::Freeze {
+                decision,
+                criteria,
+                revise,
+            } => {
+                let actor = team::current_actor(&conn)?;
+                team::require_approve(&actor)?;
+                let parsed: Vec<proof::Criterion> = criteria
+                    .iter()
+                    .map(|c| {
+                        let (label, text) = c.split_once('|').unwrap_or((c.as_str(), c.as_str()));
+                        proof::Criterion {
+                            label: label.trim().to_string(),
+                            text: text.trim().to_string(),
+                        }
+                    })
+                    .collect();
+                proof::freeze_criteria(&conn, decision, parsed, revise, &actor.name)?;
+                println!(
+                    "{} criteria frozen on decision #{} — done must now prove itself",
+                    paint("32", "✓"),
+                    decision
+                );
+            }
+            ProofAction::Capture {
+                label,
+                decision,
+                run,
+                command,
+            } => {
+                let (id, exit) = proof::capture(&conn, &label, decision, run, &command)?;
+                println!(
+                    "{} receipt #{} label '{}' exit {} ({})",
+                    paint("32", "✓"),
+                    id,
+                    label,
+                    exit,
+                    if exit == 0 { "PASS" } else { "FAIL" }
+                );
+                if exit != 0 {
+                    return Ok(ExitCode::from(2));
+                }
+            }
+            ProofAction::Check { decision, max_age } => {
+                if !proof::print_check(&conn, decision, max_age)? {
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        },
+        Cmd::Statusline { width, agent } => {
+            let pending: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM decisions WHERE status='pending'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            let high: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM decisions WHERE status='pending' AND urgency='high'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            let oldest: Option<String> = conn
+                .query_row(
+                    "SELECT MIN(created_at) FROM decisions WHERE status='pending'",
+                    [],
+                    |r| r.get(0),
+                )
+                .ok()
+                .flatten();
+            let age = oldest
+                .and_then(|t| chrono::NaiveDateTime::parse_from_str(&t, "%Y-%m-%d %H:%M:%S").ok())
+                .map(|dt| (db::now_local().naive_local() - dt).num_minutes().max(0) as u64);
+            let trust = agent.as_ref().and_then(|name| {
+                let aid = db::agent_id(&conn, name).ok()?;
+                let autonomy: String = conn
+                    .query_row(
+                        "SELECT autonomy FROM agents WHERE id=?1",
+                        params![aid],
+                        |r| r.get(0),
+                    )
+                    .ok()?;
+                let level = engine::trust(&conn, aid, &autonomy)["level"]
+                    .as_str()?
+                    .to_string();
+                statusline::TrustLevel::from_engine_str(&level)
+            });
+            let input = statusline::StatusInput {
+                pending_verdicts: pending as u32,
+                high_urgency_pending: high as u32,
+                oldest_pending_age_mins: age,
+                trust,
+                frozen: engine::frozen(&conn),
+                agent_name: agent.clone(),
+            };
+            println!(
+                "{}",
+                match width {
+                    Some(w) => statusline::render_compact(&input, w),
+                    None => statusline::render(&input),
+                }
+            );
+        }
+        Cmd::Telegram { decision, dry_run } => {
+            let (title, context, urgency): (String, String, String) = conn
+                .query_row(
+                    "SELECT title, context, urgency FROM decisions WHERE id=?1",
+                    params![decision],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .with_context(|| format!("no decision #{decision}"))?;
+            telegram::send_card(
+                decision,
+                &db::clean(&title),
+                &db::clean(&context),
+                &urgency,
+                dry_run,
+            )?;
+        }
         Cmd::Demo { action } => match action {
             DemoAction::Seed { force } => demo::seed(&conn, force)?,
         },

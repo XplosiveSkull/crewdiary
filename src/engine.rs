@@ -521,7 +521,7 @@ mod tests {
     fn precedent_and_trust_and_freeze() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);
-            CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, agent_id INTEGER, project TEXT, payload_json TEXT);
+            CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, kind TEXT, agent_id INTEGER, project TEXT, payload_json TEXT, prev_hash TEXT, entry_hash TEXT);
             CREATE TABLE agents(id INTEGER PRIMARY KEY, name TEXT);
             CREATE TABLE decisions(id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER, title TEXT, status TEXT);
             INSERT INTO agents VALUES (1,'a');").unwrap();

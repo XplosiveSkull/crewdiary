@@ -10,6 +10,7 @@ use crate::hands::driver::Driver;
 use crate::hands::model::Action;
 use crate::hands::planner::{plan, Plan};
 use crate::hands::risk::{app_denied, classify, Risk};
+use crate::hands::snapshot::{diff_snapshots, guard_matches, Snapshot};
 
 /// Proof a human said yes. Constructed only by CLI prompt / web UI /
 /// crewdiary verdict — there is no planner/model path to one.
@@ -133,19 +134,22 @@ impl Engine {
                     return Outcome::Blocked(why);
                 }
                 Risk::NeedsApproval(reason) => {
-                    self.audit
-                        .record("approval-asked", &format!("{} — {reason}", action.describe));
+                    self.audit.record(
+                        "approval-asked",
+                        &format!("{} — {reason}", action.describe_redacted()),
+                    );
                     match approver.ask(action, &reason) {
                         Verdict::Approved => {
                             let _token = Approval::from_human();
-                            self.audit.record("approved", &action.describe);
+                            self.audit.record("approved", &action.describe_redacted());
                         }
                         Verdict::Rejected => {
-                            self.audit.record("rejected", &action.describe);
+                            self.audit.record("rejected", &action.describe_redacted());
                             return Outcome::Blocked(format!("boss rejected: {}", action.describe));
                         }
                         Verdict::Timeout => {
-                            self.audit.record("approval-timeout", &action.describe);
+                            self.audit
+                                .record("approval-timeout", &action.describe_redacted());
                             return Outcome::Blocked(format!(
                                 "no verdict in time, blocked: {}",
                                 action.describe
@@ -158,10 +162,43 @@ impl Engine {
                 self.audit.record("killed", &action.describe);
                 return Outcome::Killed;
             }
+            // Pre-input guard: approval binds to the element as seen
+            // before the verdict. If role/label/bounds moved while
+            // waiting (layout shift), emit NO input.
+            let live_windows = driver.snapshot();
+            let live = live_windows
+                .iter()
+                .find(|w| w.app == action.app)
+                .and_then(|w| w.find(&action.element_id));
+            let approved_ok = element
+                .as_ref()
+                .map_or(false, |approved| guard_matches(approved, live));
+            if !approved_ok {
+                self.audit.record(
+                    "guard-blocked",
+                    &format!(
+                        "{} input_emitted:false — element moved or changed since approval",
+                        action.describe_redacted()
+                    ),
+                );
+                return Outcome::Blocked(format!(
+                    "the screen moved, so nothing was clicked: {} is not where it was approved.                      Look again and retry.",
+                    action.element_name
+                ));
+            }
+            let before = Snapshot::from_windows("pre".into(), &live_windows);
             match driver.perform(action) {
                 Ok(outcome) => {
-                    self.audit
-                        .record("acted", &format!("{} → {outcome}", action.describe));
+                    let after = Snapshot::from_windows("post".into(), &driver.snapshot());
+                    let diff = diff_snapshots(&before, &after);
+                    self.audit.record(
+                        "acted",
+                        &format!(
+                            "{} → {outcome} input_emitted:true diff={}",
+                            action.describe_redacted(),
+                            diff.summary()
+                        ),
+                    );
                     done.push(format!("{} → {outcome}", action.describe));
                 }
                 Err(e) => {

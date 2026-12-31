@@ -37,12 +37,29 @@ pub fn today() -> NaiveDate {
 }
 
 pub fn open_db() -> Result<Connection> {
+    // Fresh-home race: hook/app/inbox may open simultaneously and
+    // contend on schema creation. Retry briefly instead of failing.
+    let mut last_err = None;
+    for _ in 0..40 {
+        match open_db_once() {
+            Ok(conn) => return Ok(conn),
+            Err(e) if e.to_string().contains("locked") => {
+                last_err = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("database locked")))
+}
+
+fn open_db_once() -> Result<Connection> {
     let home = home_dir();
     std::fs::create_dir_all(home.join("journal"))
         .with_context(|| format!("creating {}", home.display()))?;
     let conn = Connection::open(home.join("crewdiary.db"))
         .with_context(|| format!("opening database in {}", home.display()))?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    conn.busy_timeout(std::time::Duration::from_secs(30))?;
     conn.execute_batch(
         "
         PRAGMA journal_mode=WAL;
@@ -148,6 +165,8 @@ pub fn open_db() -> Result<Connection> {
 }
 
 /// Append-only ledger write. Events are never updated or deleted.
+/// Each entry is hash-chained to the previous one (see ledger.rs),
+/// so editing history breaks the chain at an exact entry.
 pub fn log_event(
     conn: &Connection,
     kind: &str,
@@ -155,14 +174,30 @@ pub fn log_event(
     project: Option<&str>,
     payload: serde_json::Value,
 ) -> Result<()> {
+    let now = ts(now_local());
+    let payload_json = payload.to_string();
+    let prev_hash: String = conn
+        .query_row(
+            "SELECT entry_hash FROM events ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| crate::ledger::GENESIS.to_string());
+    let entry_hash =
+        crate::ledger::entry_hash(&prev_hash, &now, kind, agent_id, project, &payload_json);
     conn.execute(
-        "INSERT INTO events(ts, kind, agent_id, project, payload_json) VALUES (?1,?2,?3,?4,?5)",
+        "INSERT INTO events(ts, kind, agent_id, project, payload_json, prev_hash, entry_hash)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
         params![
-            ts(now_local()),
+            now,
             kind,
             agent_id,
             project,
-            payload.to_string()
+            payload_json,
+            prev_hash,
+            entry_hash
         ],
     )?;
     Ok(())
@@ -334,7 +369,106 @@ fn migrate(conn: &Connection) -> Result<()> {
             decided_by TEXT);
          CREATE INDEX IF NOT EXISTS idx_handovers_task ON handovers(task_id, id);",
     )?;
+    // 0.15 Trust Core: hash-chained ledger, proof receipts, expiry.
+    add_column_if_missing(conn, "events", "prev_hash", "TEXT")?;
+    add_column_if_missing(conn, "events", "entry_hash", "TEXT")?;
+    add_column_if_missing(conn, "decisions", "expires_at", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "decisions",
+        "criteria_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    add_column_if_missing(conn, "decisions", "criteria_frozen_at", "TEXT")?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS proof_receipts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            decision_id INTEGER, run_id INTEGER, label TEXT NOT NULL,
+            command TEXT NOT NULL, exit_code INTEGER NOT NULL,
+            output_sha256 TEXT NOT NULL, epoch INTEGER NOT NULL,
+            verdict TEXT NOT NULL, created_at TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS idx_proof_decision_label
+            ON proof_receipts(decision_id, label, epoch);
+         CREATE TRIGGER IF NOT EXISTS decisions_set_expiry
+         AFTER INSERT ON decisions WHEN NEW.expires_at IS NULL
+         BEGIN
+           UPDATE decisions SET expires_at = datetime(NEW.created_at,
+             CASE NEW.urgency WHEN 'high' THEN '+4 hours'
+                              WHEN 'low' THEN '+72 hours'
+                              ELSE '+24 hours' END)
+           WHERE id = NEW.id;
+         END;",
+    )?;
+    backfill_chain(conn)?;
+    // Pending asks from before 0.15 get an expiry from creation time.
+    conn.execute(
+        "UPDATE decisions SET expires_at = datetime(created_at,
+           CASE urgency WHEN 'high' THEN '+4 hours'
+                        WHEN 'low' THEN '+72 hours'
+                        ELSE '+24 hours' END)
+         WHERE status='pending' AND expires_at IS NULL",
+        [],
+    )?;
     Ok(())
+}
+
+/// Backfill hash chain for pre-0.15 events, preserving every row.
+/// Append-only triggers are dropped only for this one migration pass.
+fn backfill_chain(conn: &Connection) -> Result<()> {
+    let missing: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM events WHERE entry_hash IS NULL OR prev_hash IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    if missing == 0 {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "DROP TRIGGER IF EXISTS events_no_update;
+         DROP TRIGGER IF EXISTS events_no_delete;",
+    )?;
+    let result = (|| -> Result<()> {
+        let mut stmt = conn.prepare(
+            "SELECT id, ts, kind, agent_id, project, payload_json FROM events ORDER BY id ASC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        let mut prev = crate::ledger::GENESIS.to_string();
+        for (id, ts, kind, agent_id, project, payload) in rows {
+            let hash = crate::ledger::entry_hash(
+                &prev,
+                &ts,
+                &kind,
+                agent_id,
+                project.as_deref(),
+                &payload,
+            );
+            conn.execute(
+                "UPDATE events SET prev_hash=?1, entry_hash=?2 WHERE id=?3",
+                params![prev, hash, id],
+            )?;
+            prev = hash;
+        }
+        Ok(())
+    })();
+    conn.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+         BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+         CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+         BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;",
+    )?;
+    result
 }
 
 /// SHA-256 (FIPS 180-4), implemented locally so the binary stays
