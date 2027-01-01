@@ -30,6 +30,9 @@ cargo fmt --check
   Adapted third-party patterns get credited in THIRD_PARTY_NOTICES.md.
 - Plain language for boss-facing surfaces. No jargon in setup, phone
   or inbox copy; one decision at a time; Enter means yes.
+- **English only in this repository** — code, comments, docs, skills,
+  commit messages, issues and pull requests. crewdiary is built for a
+  global audience; keep every shipped word in English.
 
 ## Reporting bugs
 
