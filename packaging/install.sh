@@ -11,10 +11,29 @@ else
     Linux-x86_64) ASSET=crewdiary-linux-x86_64.tar.gz ;;
     Darwin-arm64) ASSET=crewdiary-macos-arm64.tar.gz ;;
     Darwin-x86_64) ASSET=crewdiary-macos-x86_64.tar.gz ;;
-    *) echo "No ready-made crewdiary for this machine yet. Try: npx crewdiary setup"; exit 1 ;;
+    *) echo "No ready-made crewdiary for this machine yet. Try: cargo install crewdiary (developers), or see https://github.com/XplosiveSkull/crewdiary/releases"; exit 1 ;;
   esac
   TMP="$(mktemp -d)"
-  curl -fsSL "https://github.com/XplosiveSkull/crewdiary/releases/latest/download/$ASSET" -o "$TMP/$ASSET"
+  trap 'rm -rf "$TMP"' EXIT INT TERM
+  BASE="https://github.com/XplosiveSkull/crewdiary/releases/latest/download"
+  curl -fsSL "$BASE/$ASSET" -o "$TMP/$ASSET"
+  curl -fsSL "$BASE/$ASSET.sha256" -o "$TMP/$ASSET.sha256"
+  EXPECTED="$(awk '{print $1}' "$TMP/$ASSET.sha256")"
+  if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL="$(shasum -a 256 "$TMP/$ASSET" | awk '{print $1}')"
+  else
+    echo "Cannot verify download: need sha256sum or shasum. Refusing to install unverified binary." >&2
+    exit 1
+  fi
+  if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+    echo "Checksum mismatch for $ASSET — refusing to install." >&2
+    echo "  expected: $EXPECTED" >&2
+    echo "  actual:   $ACTUAL" >&2
+    exit 1
+  fi
+  echo "Checksum verified: $ASSET"
   tar -xzf "$TMP/$ASSET" -C "$TMP"
   cp "$TMP/crewdiary" "$BIN/crewdiary"
   rm -rf "$TMP"

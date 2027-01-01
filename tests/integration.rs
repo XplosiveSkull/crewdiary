@@ -1622,7 +1622,8 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
     assert!(fake.join(".claude/settings.json.crewdiary-bak").exists());
     assert!(fake.join(".claude/CLAUDE.md").exists());
     assert!(fake.join(".codex/hooks.json").exists());
-    // BossBook rule book installed into both agents' skills folders.
+    // All 14 skills (9 BossBook + 5 memory) installed into both
+    // agents' skills folders.
     for skill in [
         "mock-first",
         "ask-before-risky",
@@ -1631,6 +1632,13 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
         "no-slop-design",
         "checklist-build",
         "launch-gate",
+        "ask-boss",
+        "setup-bossbook",
+        "already-answered",
+        "scarbook",
+        "receipts",
+        "shift-change",
+        "context-diet",
     ] {
         let f = fake.join(format!(".claude/skills/{skill}/SKILL.md"));
         assert!(f.exists(), "missing {f:?}");
@@ -1641,7 +1649,7 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
             .join(format!(".agents/skills/{skill}/SKILL.md"))
             .exists());
     }
-    assert!(text.contains("BossBook rule book installed"), "{text}");
+    assert!(text.contains("14 skills installed"), "{text}");
     assert!(text.contains("mobile pair --allow-decide"), "{text}");
     assert!(h.join("setup-manifest.json").exists());
     assert!(h.join("tokens/claude-code").exists());
@@ -1675,6 +1683,15 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
     assert!(!fake.join(".claude/CLAUDE.md").exists());
     assert!(!fake.join(".claude/skills/mock-first/SKILL.md").exists());
     assert!(!fake.join(".agents/skills/prove-done/SKILL.md").exists());
+    assert!(!fake
+        .join(".claude/skills/already-answered/SKILL.md")
+        .exists());
+    assert!(!fake.join(".agents/skills/context-diet/SKILL.md").exists());
+    // Directories setup created are gone too; pre-existing ones stay.
+    assert!(!fake.join(".claude/skills").exists());
+    assert!(!fake.join(".agents").exists());
+    assert!(fake.join(".claude").exists());
+    assert!(fake.join(".codex").exists());
     assert!(!h.join("setup-manifest.json").exists());
     let claim = run_env(
         &h,
@@ -1682,6 +1699,196 @@ fn setup_yes_connects_detected_idempotent_and_undo_restores() {
         &envs,
     );
     assert!(!claim.status.success(), "revoked token must not log");
+}
+
+#[test]
+fn setup_installs_all_skills_into_every_agent_and_undo_is_exact() {
+    let h = home("setup-all-skills");
+    let fake = home("setup-all-fake-home");
+    // Every detectable agent present.
+    for dir in [
+        ".claude",
+        ".codex",
+        ".config/opencode",
+        ".cursor",
+        ".gemini",
+        ".hermes",
+        ".muse",
+    ] {
+        std::fs::create_dir_all(fake.join(dir)).unwrap();
+    }
+    // Existing settings + a differing pre-existing skill + user's own skill.
+    let settings = "{\n  \"theme\": \"dark\",\n  \"env\": {\"MINE\": \"1\"}\n}\n";
+    std::fs::write(fake.join(".claude/settings.json"), settings).unwrap();
+    std::fs::create_dir_all(fake.join(".cursor/skills/receipts")).unwrap();
+    std::fs::write(
+        fake.join(".cursor/skills/receipts/SKILL.md"),
+        "my own receipts\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(fake.join(".cursor/skills/my-skill")).unwrap();
+    std::fs::write(fake.join(".cursor/skills/my-skill/SKILL.md"), "mine\n").unwrap();
+    let envs: Vec<(&str, &str)> = vec![
+        ("HOME", fake.to_str().unwrap()),
+        ("PATH", "/nonexistent-crewdiary-test"),
+    ];
+    let skills = [
+        "mock-first",
+        "ask-before-risky",
+        "prove-done",
+        "plain-verdict",
+        "no-slop-design",
+        "checklist-build",
+        "launch-gate",
+        "ask-boss",
+        "setup-bossbook",
+        "already-answered",
+        "scarbook",
+        "receipts",
+        "shift-change",
+        "context-diet",
+    ];
+    let roots = [
+        ".claude/skills",
+        ".agents/skills",
+        ".config/opencode/skills",
+        ".cursor/skills",
+        ".gemini/skills",
+        ".hermes/skills",
+        ".muse/skills",
+    ];
+    let out = run_env(&h, &["setup", "--yes"], &envs);
+    assert!(
+        out.status.success(),
+        "setup: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("14 skills installed"), "{text}");
+    assert!(
+        !text.contains("NOT installed"),
+        "no detected agent is snippet-only: {text}"
+    );
+    for root in roots {
+        for skill in skills {
+            let f = fake.join(format!("{root}/{skill}/SKILL.md"));
+            assert!(f.exists(), "missing {f:?}");
+            assert!(
+                std::fs::read_to_string(&f)
+                    .unwrap()
+                    .contains(&format!("name: {skill}")),
+                "{f:?}"
+            );
+        }
+    }
+    // Existing settings preserved, differing skill backed up, user's
+    // own skill untouched.
+    let merged = std::fs::read_to_string(fake.join(".claude/settings.json")).unwrap();
+    assert!(merged.contains("\"theme\": \"dark\""), "{merged}");
+    assert!(merged.contains("\"MINE\": \"1\""), "{merged}");
+    assert_eq!(
+        std::fs::read_to_string(fake.join(".cursor/skills/receipts/SKILL.md.crewdiary-bak"))
+            .unwrap(),
+        "my own receipts\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fake.join(".cursor/skills/my-skill/SKILL.md")).unwrap(),
+        "mine\n"
+    );
+
+    // Second run idempotent: reports up-to-date, rewrites nothing,
+    // manifest file count stable.
+    let manifest1 = std::fs::read_to_string(h.join("setup-manifest.json")).unwrap();
+    let out = run_env(&h, &["setup", "--yes"], &envs);
+    assert!(
+        out.status.success(),
+        "setup2: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text2 = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        text2.contains("already installed and up to date"),
+        "{text2}"
+    );
+    let manifest2 = std::fs::read_to_string(h.join("setup-manifest.json")).unwrap();
+    assert_eq!(
+        manifest1.matches("\"path\"").count(),
+        manifest2.matches("\"path\"").count(),
+        "second run must not record new files"
+    );
+
+    // User edits one setup-created skill; undo must keep that edit,
+    // remove everything else setup added, and restore backups exactly.
+    let edited = fake.join(".gemini/skills/scarbook/SKILL.md");
+    std::fs::write(&edited, "user edited this\n").unwrap();
+    let out = run_env(&h, &["setup", "--undo"], &envs);
+    assert!(
+        out.status.success(),
+        "undo: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let undo_text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        undo_text.contains("Kept 1 file(s) you edited"),
+        "{undo_text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&edited).unwrap(),
+        "user edited this\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fake.join(".claude/settings.json")).unwrap(),
+        settings
+    );
+    assert_eq!(
+        std::fs::read_to_string(fake.join(".cursor/skills/receipts/SKILL.md")).unwrap(),
+        "my own receipts\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fake.join(".cursor/skills/my-skill/SKILL.md")).unwrap(),
+        "mine\n"
+    );
+    for root in roots {
+        for skill in skills {
+            if root == ".gemini/skills" && skill == "scarbook" {
+                continue; // user-edited, kept on purpose
+            }
+            if root == ".cursor/skills" && skill == "receipts" {
+                continue; // pre-existing, restored from backup
+            }
+            assert!(
+                !fake.join(format!("{root}/{skill}/SKILL.md")).exists(),
+                "undo left {root}/{skill}"
+            );
+        }
+    }
+    assert!(!h.join("setup-manifest.json").exists());
+}
+
+#[test]
+fn setup_refuses_invalid_settings_json_and_changes_nothing() {
+    let h = home("setup-bad-json");
+    let fake = home("setup-bad-json-home");
+    std::fs::create_dir_all(fake.join(".claude")).unwrap();
+    std::fs::write(fake.join(".claude/settings.json"), "{not json").unwrap();
+    let envs: Vec<(&str, &str)> = vec![
+        ("HOME", fake.to_str().unwrap()),
+        ("PATH", "/nonexistent-crewdiary-test"),
+    ];
+    let out = run_env(&h, &["setup", "--yes"], &envs);
+    assert!(!out.status.success(), "invalid settings must stop setup");
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(err.contains("not valid JSON"), "{err}");
+    assert!(err.contains("left untouched"), "{err}");
+    // Preflight ran before any writes: settings intact, no skills, no
+    // instruction block, no manifest.
+    assert_eq!(
+        std::fs::read_to_string(fake.join(".claude/settings.json")).unwrap(),
+        "{not json"
+    );
+    assert!(!fake.join(".claude/CLAUDE.md").exists());
+    assert!(!fake.join(".claude/skills").exists());
+    assert!(!h.join("setup-manifest.json").exists());
 }
 
 #[test]

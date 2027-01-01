@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.23.0 — 2027-01-01 — One setup, fourteen skills, finished glass
+- Single-touch setup now installs **all 14 skills** into every detected agent (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse): BossBook's nine rules plus the five memory skills from 0.22.0 (already-answered, scarbook, receipts, shift-change, context-diet). Idempotent, config backups taken, `crewdiary setup --undo` restores configs byte-identical and removes only the skills setup added.
+- GUI glass finalised: legacy CSS generations deleted, one glass token block in `src/app_page.html` is the only token source; Apple-premium glass across Decide, Journal, Planner, Settings, light + dark. A blocked-localStorage kill-switch that could blank every view is fixed; deny-with-note added to the GUI.
+- Install doors hardened: release workflow gains a combined `SHA256SUMS.txt`, macOS arm64 runner pinned; install scripts and the npm shim verify SHA-256 before extracting. README install doors label exactly what is live.
+- Tests 103/103 unit + 40/40 integration, clippy clean, full-app recording test 70/70 checks pass.
+
+### Not in this release (honest labels)
+- Windows/macOS release binaries: workflow prepared, awaiting maintainer workflow paste + tag build. Linux release asset is older v0.21.0; crates.io is newest.
+- npm package: built, unpublished — needs maintainer npm account; publishes only after matching release assets exist. Phone door is the installable PWA; no APK.
+- Measured skill lift: evals remain simulated; live-agent eval pending. No lift number is claimed. Hands still drives a mock desktop; safety contract real.
+
 ## 0.22.1 — 2027-01-01 — Apple-premium glass UI
 - GUI redesign: frosted glass panels over calm blue-grey ambience, one design-token source (DESIGN.md), airy spacing with zero empty card halves across Decide, Journal, Planner and Settings, light + dark.
 - Audit fixes: decision badge and headline share one count, stat tiles replaced by a single truth line (numbers rendered once), contrast raised to WCAG AA on every text token, Reject strengthened, accent default aligned to the CD blue.

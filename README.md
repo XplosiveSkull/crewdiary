@@ -22,7 +22,7 @@
   <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-decide.png" alt="crewdiary GUI — Decide screen: three decisions waiting, standing orders, crew status" width="100%">
 </p>
 
-<p align="center"><em>The boss screen. Decisions wait for you, standing orders guard the crew, nothing moves without your verdict.<br>New GUI design preview, generic demo data — phone verdict below is the real app.</em></p>
+<p align="center"><em>The boss screen. Decisions wait for you, standing orders guard the crew, nothing moves without your verdict.<br>Real app, generic demo data.</em></p>
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/phone-verdict.png" alt="Phone verdict — decisions waiting with proof status, expiry countdown, one-tap Approve / Reject" width="280">
@@ -55,7 +55,7 @@ spend during setup. If a step fails, say so plainly — never fake success.
 STEPS: 1) Install: `cargo install crewdiary` if cargo exists (or keep
 an existing `crewdiary --version`); if neither works, tell me plainly
 and stop. 2) Run `crewdiary setup --yes` — it detects my agents,
-connects each with backups, installs the BossBook rules, and ends with
+connects each with backups, installs all 14 skills (BossBook rules + 5 memory skills), and ends with
 a test decision waiting for me. 3) Run `crewdiary doctor`, show me the
 result. 4) Show me the test decision with `crewdiary inbox` and let ME
 approve or reject it. 5) Read `crewdiary guidance show` and
@@ -70,23 +70,39 @@ crewdiary setup        # detects your agents, connects them, proves the gate
 crewdiary app          # open the GUI
 ```
 
-**Door 3 · Download the app.**
-Ready-made Linux / Windows / macOS builds on
-[GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases) —
-unzip, run `crewdiary setup`.
-*(Binaries are unsigned for now, so Windows/macOS may show a warning.)*
+**Door 3 · Download the app (Linux today).** A ready-made Linux
+build is on [GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases)
+(currently the v0.21.0 asset — crates.io carries the newest
+version). Windows and macOS builds are prepared and land with
+the next tagged release; until then use Door 1 or 2 there.
+*(Binaries are unsigned for now, so your OS may show a warning.)*
 
 **Door 4 · Just the rules.**
-[BossBook](https://github.com/XplosiveSkull/crewdiary/tree/main/skills/bossbook) — nine agent skills for running
-agents like a crew, no binary required:
+[BossBook](https://github.com/XplosiveSkull/crewdiary/tree/main/skills/bossbook) — fourteen agent skills for running
+agents like a crew (nine BossBook rules plus five memory skills:
+Already Answered, ScarBook, Receipts, Shift Change, Context Diet),
+no binary required:
 
 ```sh
 npx skills add XplosiveSkull/crewdiary
 ```
 
-> **`npx crewdiary setup` is coming** — the npm package is built and
-> waiting on publish. Until it lands, Doors 1–3 are the live install
-> paths. We label what is real; that is the whole product.
+> **`npx crewdiary setup` is coming** — the npm package is built,
+> unpublished; it lands once Windows/macOS release assets exist to
+> download. Until then, Doors 1–3 are the live install paths.
+> We label what is real; that is the whole product.
+>
+> **Phone:** pair the installable PWA companion by QR
+> (`crewdiary mobile pair --allow-decide`) — approve from your
+> phone on your own network. There is no APK; the PWA is the
+> phone door, by design (local-first, no cloud push).
+>
+> **Install doors today:** crates.io ✓ live · GitHub ✓ live ·
+> Linux binary ✓ (older v0.21.0) · Windows/macOS ⏳ next tagged
+> release · npm ⏳ unpublished · phone PWA ✓ / APK — none.
+> Setup is idempotent and reversible: re-running rewrites nothing;
+> `crewdiary setup --undo` restores configs byte-identical and
+> removes only the skills it added.
 
 First verdict in about a minute: setup ends with a test decision in
 your inbox. Approve or reject it — that is the entire job. Everything
@@ -146,7 +162,7 @@ verdicts. The journal is already written.
   <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-journal.png" alt="crewdiary Journal — every daily task reported automatically by your AI crew" width="100%">
 </p>
 
-<p align="center"><em>One day, one journal, written by the crew. New GUI design preview, generic demo data.</em></p>
+<p align="center"><em>One day, one journal, written by the crew. Real app, generic demo data.</em></p>
 
 | Your crew does | The journal records |
 |---|---|
@@ -185,9 +201,9 @@ never lose the record.
 | **Proof receipts** | "Done" must carry receipts checked against criteria frozen at approval. Stale or missing proof reads **UNPROVEN**. |
 | **Precedent memory** | Your verdicts become standing precedent, recalled on the next similar ask with a "why this applied" receipt. |
 | **Hash-chained diary** | Every entry chained to the last; `crewdiary doctor` verifies history and names the first broken link. |
-| **BossBook skills** | Nine rules your agents work under — Ask. Show. Prove. Mock-first, ask-before-risky, plain verdicts, launch gate. |
+| **14 skills installed by setup** | BossBook's nine rules (Ask. Show. Prove. Mock-first, ask-before-risky, plain verdicts, launch gate) plus five memory skills — see below. |
 | **Hands safety gate** | Agents click and type for you, but Pay / Delete / Publish stop for your verdict, bound to the exact element approved. *(Mock desktop today; gate and safety contract real.)* |
-| **Single-touch setup** | `crewdiary setup` detects and connects all your agents, installs BossBook, and ends with a test verdict in about a minute. |
+| **Single-touch setup** | `crewdiary setup` detects and connects all your agents, installs all 14 skills into every detected agent (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), with backups and one-command undo, and ends with a test verdict in about a minute. |
 | **Statusline** | Pending verdicts, trust state and freeze status inside your terminal, always visible. |
 | **Telegram verdict** | Decision cards in Telegram for bosses who live there. *(Adapter; phone PWA is the primary verdict surface.)* |
 | **Alert hygiene** | Quiet hours, snooze, dedup and minimum-wait rules — your crew interrupts you only when it matters. |
@@ -198,7 +214,9 @@ never lose the record.
 Your agents ask before they act, remember every answer, never repeat
 a corrected mistake, prove "done", hand over cleanly, and start lean.
 Five installable skills (`skills/`) on the same append-only ledger —
-no separate app, no separate install.
+no separate app, no separate install. `crewdiary setup` installs
+all five (with BossBook's nine — 14 total) into each connected
+agent automatically.
 
 ### Already Answered — your agents never ask twice
 "Which environment?" — you answered that on 12 Dec: *"staging only,
@@ -206,7 +224,7 @@ never prod."* crewdiary remembers, so your agent cites your own words
 and proceeds instead of asking again (`crewdiary answered check`).
 Changed your mind? It asks as a change — "Still staging, or switch?"
 — never as if it were new. The AskUserQuestion hook blocks re-asks
-at the gate.
+at the gate (gate-capable agents).
 
 ### ScarBook — correct once, never twice
 Correct your agent once and the correction becomes a trap
@@ -248,7 +266,7 @@ green, Reject stays red — always), panic freeze one tap away.
   <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/demo-verdict.png" alt="Real phone verdict — a risky action stopped for the boss" width="240">
 </p>
 
-<p align="center"><em>GUI screens are the new-version design preview; phone verdict is the real app. Generic demo data throughout.</em></p>
+<p align="center"><em>Real app screens, generic demo data throughout.</em></p>
 
 ## How it works — Report. Ask. Remember.
 
@@ -262,7 +280,8 @@ green, Reject stays red — always), panic freeze one tap away.
 [BossBook](https://github.com/XplosiveSkull/crewdiary/tree/main/skills/bossbook), nine installable skills
 (ask-boss router, mock-first, ask-before-risky, prove-done,
 plain-verdict, no-slop-design, checklist-build, launch-gate,
-setup-bossbook) written for owners, not programmers.
+setup-bossbook) written for owners, not programmers. Setup also
+installs the five memory skills above — 14 skills total, one install.
 
 ### The pieces that make it a system, not a dashboard
 
@@ -320,7 +339,7 @@ Other tools each do one half of this job well. crewdiary is the loop.
 
 | | Approval gate | Proof of done | Verdict memory | Boss rules (skills) | Phone verdict | Local-first, no account |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **crewdiary** | yes | receipts | precedent | BossBook | paired phone | yes |
+| **crewdiary** | yes | receipts | precedent | BossBook + memory (14) | paired phone | yes |
 | Approval / firewall tools | yes | — | — | — | sometimes (cloud) | varies |
 | Agent memory engines | — | — | sessions | — | — | varies |
 | Skills packs | — | — | — | coder-framed | — | yes |
@@ -349,7 +368,7 @@ Your crew (Claude Code · Codex · OpenCode · Cursor · Gemini · Hermes)
         ├── Morning Brief + journal
         └── hands (click/type, gate first)
 
-  BossBook skills (Ask. Show. Prove.) ── rules ──► your crew
+  14 skills: BossBook + memory (Ask. Show. Prove. Remember.) ──► your crew
 ```
 
 Gate-capable agents (Claude Code, Codex, OpenCode) get a real blocking
@@ -370,6 +389,10 @@ crewdiary inbox              # decisions waiting on you
 crewdiary decide 3 approve   # unblock an agent
 crewdiary mobile pair --allow-decide   # verdicts from your phone
 crewdiary doctor             # health + diary chain verification
+crewdiary answered check "which environment?"  # never ask twice
+crewdiary scar list          # corrections compiled into traps
+crewdiary shift make         # handoff packet for the next agent
+crewdiary diet               # lean session-start world model
 crewdiary demo seed          # optional: a realistic crew story to explore
 ```
 
@@ -399,13 +422,15 @@ in code and covered by tests. An expired approval blocks — silence is
 never a yes.
 
 **What is honestly not finished?**
-`npx crewdiary setup` (npm publish pending), signed binaries (unsigned
-for now), real desktop drivers for hands (mock desktop today, safety
-contract real), cloud push notifications (none — local-first), and
-BossBook's measured lift (trap evals are simulated so far; the eval
-harness in
+`npx crewdiary setup` (npm unpublished), Windows/macOS binaries
+(prepared, land with the next tagged release; the Linux asset is
+older v0.21.0), signed binaries (unsigned for now), real desktop
+drivers for hands (mock desktop today, safety contract real), cloud
+push notifications (none — local-first), no APK (the PWA is the
+phone door), and measured skill lift (BossBook + memory skills:
+evals simulated so far, live-agent run pending; the eval harness in
 [`evals/`](https://github.com/XplosiveSkull/crewdiary/tree/main/evals)
-exists to measure it properly).
+exists to measure it properly — no lift number is claimed).
 We would rather label a limit than sell you a claim.
 
 **Why not just use chat approvals?**
@@ -415,14 +440,16 @@ repeat question a precedent. That memory is the asset that compounds.
 
 ## Roadmap
 
-Shipped: GUI app + diary + gate + phone verdict + BossBook (9 skills)
-+ proof receipts + hash-chained ledger + precedent memory + hands
-safety contract + eval harness — on
+Shipped: Apple-premium glass GUI + diary + gate + phone verdict +
+BossBook (9 skills) + five memory skills + setup auto-installs all
+14 skills + proof receipts + hash-chained ledger + precedent memory
++ hands safety contract + eval harness — on
 [crates.io](https://crates.io/crates/crewdiary) and
 [GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases).
 
-Next: npm publish (`npx crewdiary setup`), real OS drivers for hands,
-measured BossBook evals, signed binaries. Detail:
+Next: Windows/macOS release assets, npm publish
+(`npx crewdiary setup`), real OS drivers for hands, measured
+live-agent skill evals, signed binaries. Detail:
 [ROADMAP](https://github.com/XplosiveSkull/crewdiary/blob/main/docs/ROADMAP.md) ·
 [CHANGELOG](https://github.com/XplosiveSkull/crewdiary/blob/main/CHANGELOG.md)
 

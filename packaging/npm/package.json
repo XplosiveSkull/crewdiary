@@ -1,13 +1,13 @@
 {
   "name": "crewdiary",
-  "version": "0.21.0",
+  "version": "0.23.0",
   "description": "You don't manage tasks anymore. You manage a crew. Local-first diary + approval gate + BossBook rules + hands for a human who works with AI agents.",
   "license": "MIT",
   "homepage": "https://github.com/XplosiveSkull/crewdiary",
   "repository": { "type": "git", "url": "git+https://github.com/XplosiveSkull/crewdiary.git" },
   "keywords": ["ai-agents", "journal", "planner", "approval", "local-first", "bossbook"],
   "bin": { "crewdiary": "bin/crewdiary.js" },
-  "files": ["bin/", "README.md"],
+  "files": ["bin/", "README.md", "LICENSE"],
   "scripts": { "postinstall": "node bin/crewdiary.js --download-only || true" },
   "engines": { "node": ">=16" }
 }

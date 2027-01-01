@@ -1,5 +1,5 @@
-//! crewdiary app — Paper Ledger workspace (approved 2026-12-25): warm
-//! paper canvas, serif diary headline, numbered Decide ledger rows,
+//! crewdiary app — Apple-premium glass workspace: system type,
+//! numbered Decide ledger rows,
 //! crew/journal side column, drag-drop planner board, decision journal,
 //! boss view, report, connect wizard, accent picker. One lightweight
 //! Rust binary: no Electron, no database server, no Redis.
@@ -697,13 +697,13 @@ mod tests {
 
     #[test]
     fn page_is_paper_ledger_not_dark_dashboard() {
-        // Paper Ledger lock (approved 2026-12-25): warm paper,
-        // serif headline, numbered ledger rows, amber seasoning only.
+        // Apple-glass lock: one token block, system type, exact CD
+        // logo, numbered ledger rows, approve/reject colours locked.
         for needle in [
             "Paper Ledger",
-            "--canvas:#F6F4EF",
-            "Instrument Serif",
-            "font-family:Geist",
+            "--amb-3:#F5F5F7",
+            "SF Pro Text",
+            "--font-ui:-apple-system",
             "waiting on you",
             "Decide · queue",
             "Crew now",
@@ -723,7 +723,7 @@ mod tests {
             "Report. Ask. Remember.",
             "calendars stay read-only",
             // semantic colours locked whatever the accent
-            "--approve:#177245",
+            "--approve:#137333",
             "--reject:#B3261E",
             "prefers-reduced-motion",
             // mock rail is wordmark-only; exact CD logo stays favicon/app icon
@@ -735,7 +735,8 @@ mod tests {
             "Standing orders",
             "precedent(d)",
             "trustChips",
-            "refine-10mb",
+            "store.get", // storage throws must never blank the diary
+            "notenote",  // deny-note field on every Decide row
             "Panic Freeze",
             "Trust dial",
             "Test gate",

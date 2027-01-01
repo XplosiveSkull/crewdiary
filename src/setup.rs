@@ -100,7 +100,7 @@ RULES YOU MUST FOLLOW:
 
 STEPS:
 1. Install crewdiary, easiest first: if `crewdiary --version` already works, keep it. Else if Node is present, use `npx crewdiary` for every crewdiary command below. Else if cargo is present, `cargo install crewdiary`. If none work, tell me plainly and stop — do not install toolchains without asking.
-2. Run `crewdiary setup --yes` (or `npx crewdiary setup --yes`). One command does everything: detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one with backups, installs the BossBook rule book (9 boss skills: ask-boss, setup-bossbook, mock-first, ask-before-risky, prove-done, plain-verdict, no-slop-design, checklist-build, launch-gate) into each agent that has a skills folder, and writes a setup manifest (`crewdiary setup --undo` reverses all of it).
+2. Run `crewdiary setup --yes` (or `npx crewdiary setup --yes`). One command does everything: detects my agents (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse), connects each one with backups, installs all 14 embedded skills — the BossBook rule book (9 boss skills: ask-boss, setup-bossbook, mock-first, ask-before-risky, prove-done, plain-verdict, no-slop-design, checklist-build, launch-gate) plus the 5 memory skills (already-answered, scarbook, receipts, shift-change, context-diet) — into each agent's own skills folder, and writes a setup manifest (`crewdiary setup --undo` reverses all of it, removing exactly what setup added). If an agent ever has no verified skills folder, setup labels it snippet-only and does not claim the skills were installed.
 3. Run `crewdiary doctor` and show me the result.
 4. Prove the gate: the setup ends with a test decision waiting in my inbox. Show me it with `crewdiary inbox` and let ME approve or reject it (`crewdiary decide <id> approve`). Do not decide it yourself.
 5. Read `crewdiary guidance show` and `crewdiary brief`, then report back in plain words: which agents are connected, which are gate-capable vs report-only, what is waiting for me, and anything still open.
@@ -142,6 +142,10 @@ struct Manifest {
     created_at: String,
     files: Vec<ManifestFile>,
     agents: Vec<ManifestAgent>,
+    /// Directories setup created (undo removes them again, but only
+    /// while they are empty — anything the user put there stays).
+    #[serde(default)]
+    dirs: Vec<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -151,6 +155,11 @@ struct ManifestFile {
     backup: Option<String>,
     /// True when setup created the file (undo removes it).
     created: bool,
+    /// Hash of the content setup last wrote. On undo, a created file
+    /// whose content no longer matches was edited by the user after
+    /// setup, so undo keeps it instead of deleting their work.
+    #[serde(default)]
+    sha256: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -178,13 +187,17 @@ fn save_manifest(m: &Manifest) -> Result<()> {
 }
 
 /// Record a file touch once (first backup wins — that is the original).
-fn record_file(m: &mut Manifest, path: &Path) -> Result<()> {
+/// Returns true when a pre-existing file was backed up by this call.
+fn record_file(m: &mut Manifest, path: &Path) -> Result<bool> {
     let key = path.to_string_lossy().to_string();
     if m.files.iter().any(|f| f.path == key) {
-        return Ok(());
+        return Ok(false);
     }
     if path.exists() {
         let backup = format!("{key}.crewdiary-bak");
+        // First backup wins: an existing .crewdiary-bak holds the true
+        // pre-setup original (e.g. from a crashed run whose manifest
+        // was lost); never overwrite it with the already-edited file.
         if !Path::new(&backup).exists() {
             std::fs::copy(path, &backup)
                 .with_context(|| format!("backing up {}", path.display()))?;
@@ -193,48 +206,165 @@ fn record_file(m: &mut Manifest, path: &Path) -> Result<()> {
             path: key,
             backup: Some(backup),
             created: false,
+            sha256: None,
         });
+        Ok(true)
     } else {
         m.files.push(ManifestFile {
             path: key,
             backup: None,
             created: true,
+            sha256: None,
         });
+        Ok(false)
+    }
+}
+
+/// Remember the hash of what setup just wrote, so undo can tell
+/// "still exactly what setup added" apart from "user edited it since".
+fn note_written(m: &mut Manifest, path: &Path, content: &str) {
+    let key = path.to_string_lossy().to_string();
+    if let Some(f) = m.files.iter_mut().find(|f| f.path == key) {
+        f.sha256 = Some(db::sha256_hex(content.as_bytes()));
+    }
+}
+
+/// Create `file`'s parent directories, recording the ones that did not
+/// exist yet so undo can remove exactly those (while still empty).
+fn ensure_parent_dir(m: &mut Manifest, file: &Path) -> Result<()> {
+    let Some(parent) = file.parent() else {
+        return Ok(());
+    };
+    let mut missing: Vec<PathBuf> = Vec::new();
+    let mut cur: Option<&Path> = Some(parent);
+    while let Some(p) = cur {
+        if p.as_os_str().is_empty() || p.exists() {
+            break;
+        }
+        missing.push(p.to_path_buf());
+        cur = p.parent();
+    }
+    std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
+    for dir in missing {
+        let key = dir.to_string_lossy().to_string();
+        if !m.dirs.contains(&key) {
+            m.dirs.push(key);
+        }
     }
     Ok(())
 }
 
-/// Append the crewdiary instruction block if absent. Never overwrites.
+/// Append the crewdiary instruction block if absent. Never overwrites:
+/// existing content stays byte-for-byte, the block is only appended.
 fn install_instruction_block(m: &mut Manifest, file: &Path, agent: &str) -> Result<bool> {
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(m, file)?;
     let block = connect::instruction_block(agent);
     if file.exists() {
-        let old = std::fs::read_to_string(file)?;
+        let old = std::fs::read_to_string(file).with_context(|| {
+            format!(
+                "{} exists but is not readable UTF-8 — left untouched; add the snippet manually: crewdiary connect snippet",
+                file.display()
+            )
+        })?;
         if old.contains("crewdiary:begin") {
             return Ok(false);
         }
         record_file(m, file)?;
-        std::fs::write(file, format!("{old}\n\n{block}\n"))?;
+        let new = format!("{old}\n\n{block}\n");
+        std::fs::write(file, &new)?;
+        note_written(m, file, &new);
     } else {
         record_file(m, file)?;
-        std::fs::write(file, format!("{block}\n"))?;
+        let new = format!("{block}\n");
+        std::fs::write(file, &new)?;
+        note_written(m, file, &new);
     }
     Ok(true)
 }
 
+#[derive(PartialEq)]
+enum NewFile {
+    Created,
+    /// Already there with exactly the content setup would write.
+    AlreadyIdentical,
+    /// Already there with different content — left untouched; caller
+    /// must label it honestly (setup did not install or verify it).
+    AlreadyDifferent,
+}
+
 /// Create a file only when absent; existing user files are never touched.
-fn install_new_file(m: &mut Manifest, file: &Path, content: &str) -> Result<bool> {
+fn install_new_file(m: &mut Manifest, file: &Path, content: &str) -> Result<NewFile> {
     if file.exists() {
-        return Ok(false);
+        return Ok(
+            if std::fs::read_to_string(file).is_ok_and(|old| old == content) {
+                NewFile::AlreadyIdentical
+            } else {
+                NewFile::AlreadyDifferent
+            },
+        );
     }
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(m, file)?;
     record_file(m, file)?;
     std::fs::write(file, content)?;
-    Ok(true)
+    note_written(m, file, content);
+    Ok(NewFile::Created)
+}
+
+/// Read an agent settings JSON file strictly: a missing/empty file is
+/// an empty object, but an existing file that does not parse (or is not
+/// an object) is an error — setup must never "fix" it by overwriting
+/// the user's settings. Used as a preflight before anything is written.
+fn read_settings_json(file: &Path, slug: &str) -> Result<serde_json::Value> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::json!({})),
+        Err(e) => {
+            return Err(e).with_context(|| {
+                format!(
+                    "{} exists but cannot be read — left untouched",
+                    file.display()
+                )
+            })
+        }
+    };
+    if text.trim().is_empty() {
+        return Ok(serde_json::json!({}));
+    }
+    let root: serde_json::Value = serde_json::from_str(&text).with_context(|| {
+        format!(
+            "{} is not valid JSON — left untouched so your settings survive; fix it or merge manually: crewdiary connect snippet {slug}",
+            file.display()
+        )
+    })?;
+    if !root.is_object() {
+        bail!(
+            "{} is not a JSON object — left untouched, merge the snippet manually: crewdiary connect snippet {slug}",
+            file.display()
+        );
+    }
+    // Shapes setup merges into must already be the right type; replacing
+    // a user's non-object env/hooks would silently destroy settings.
+    for key in ["env", "hooks"] {
+        if let Some(v) = root.get(key) {
+            if !v.is_object() {
+                bail!(
+                    "{}: \"{key}\" is not a JSON object — left untouched, merge the snippet manually: crewdiary connect snippet {slug}",
+                    file.display()
+                );
+            }
+        }
+    }
+    if let Some(hooks) = root.get("hooks").and_then(|h| h.as_object()) {
+        for (event, v) in hooks {
+            if !v.is_array() {
+                bail!(
+                    "{}: \"hooks.{event}\" is not a JSON array — left untouched, merge the snippet manually: crewdiary connect snippet {slug}",
+                    file.display()
+                );
+            }
+        }
+    }
+    Ok(root)
 }
 
 fn merge_hook_json(
@@ -244,19 +374,8 @@ fn merge_hook_json(
     agent: &str,
     token: &str,
 ) -> Result<()> {
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut root: serde_json::Value = std::fs::read_to_string(file)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-    if !root.is_object() {
-        bail!(
-            "{} is not a JSON object — left untouched, merge the snippet manually: crewdiary connect snippet {slug}",
-            file.display()
-        );
-    }
+    ensure_parent_dir(m, file)?;
+    let mut root = read_settings_json(file, slug)?;
     record_file(m, file)?;
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().to_string())
@@ -308,7 +427,9 @@ fn merge_hook_json(
             root["hooks"][*event] = serde_json::Value::Array(arr);
         }
     }
-    std::fs::write(file, serde_json::to_string_pretty(&root)?)?;
+    let text = serde_json::to_string_pretty(&root)?;
+    std::fs::write(file, &text)?;
+    note_written(m, file, &text);
     Ok(())
 }
 
@@ -318,11 +439,11 @@ fn token_file(agent: &str) -> PathBuf {
 
 fn write_token_file(m: &mut Manifest, agent: &str, token: &str) -> Result<()> {
     let file = token_file(agent);
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    ensure_parent_dir(m, &file)?;
     record_file(m, &file)?;
-    std::fs::write(&file, format!("{token}\n"))?;
+    let text = format!("{token}\n");
+    std::fs::write(&file, &text)?;
+    note_written(m, &file, &text);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -441,44 +562,96 @@ pub const BOSSBOOK_SKILLS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The 5 memory skills on the same ledger (skills/<name>/SKILL.md),
+/// embedded the same way: one binary carries every skill, so setup
+/// needs no network and no repo checkout.
+pub const MEMORY_SKILLS: &[(&str, &str)] = &[
+    (
+        "already-answered",
+        include_str!("../skills/already-answered/SKILL.md"),
+    ),
+    ("scarbook", include_str!("../skills/scarbook/SKILL.md")),
+    ("receipts", include_str!("../skills/receipts/SKILL.md")),
+    (
+        "shift-change",
+        include_str!("../skills/shift-change/SKILL.md"),
+    ),
+    (
+        "context-diet",
+        include_str!("../skills/context-diet/SKILL.md"),
+    ),
+];
+
+/// Every skill setup installs: 9 BossBook + 5 memory = 14.
+pub fn embedded_skills() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    BOSSBOOK_SKILLS.iter().chain(MEMORY_SKILLS.iter())
+}
+
+pub const EMBEDDED_SKILL_COUNT: usize = BOSSBOOK_SKILLS.len() + MEMORY_SKILLS.len();
+
 /// One-line SessionStart bootstrap routing agents to BossBook
 /// (pattern adapted from obra/superpowers, MIT).
-pub const BOSSBOOK_BOOTSTRAP: &str = "BossBook is installed: you work for a boss, not a coder. Ask before risky actions, show before shipping, prove before claiming done — route vague requests through the ask-boss skill and report to crewdiary.";
+pub const BOSSBOOK_BOOTSTRAP: &str = "BossBook is installed: you work for a boss, not a coder. Ask before risky actions, show before shipping, prove before claiming done — route vague requests through the ask-boss skill, check already-answered before asking anything twice, and report to crewdiary.";
 
 /// Where an agent reads installable skills, when the convention is
-/// verified. None = we do not guess a folder; setup says so plainly.
-fn bossbook_skills_dir(home: &Path, slug: &str) -> Option<PathBuf> {
+/// verified against that agent's own docs:
+/// - Claude Code: ~/.claude/skills, Codex: ~/.agents/skills,
+///   OpenCode: ~/.config/opencode/skills, Cursor: ~/.cursor/skills,
+///   Gemini CLI: ~/.gemini/skills, Hermes: ~/.hermes/skills,
+///   Muse: ~/.muse/skills (crewdiary's own skill convention there).
+///
+/// None = no verified folder; setup labels the agent snippet-only
+/// and never claims skills were installed for it.
+fn agent_skills_dir(home: &Path, slug: &str) -> Option<PathBuf> {
     match slug {
         "claude-code" => Some(home.join(".claude/skills")),
         "codex" => Some(home.join(".agents/skills")),
+        "opencode" => Some(home.join(".config/opencode/skills")),
+        "cursor" => Some(home.join(".cursor/skills")),
+        "gemini" => Some(home.join(".gemini/skills")),
+        "hermes" => Some(home.join(".hermes/skills")),
         "muse" => Some(home.join(".muse/skills")),
         _ => None,
     }
 }
 
-/// Install/update the 9 BossBook skills for one agent. Idempotent:
-/// identical files are left alone, changed files are backed up via
-/// the manifest first, undo removes exactly what setup created.
-fn install_bossbook(m: &mut Manifest, home: &Path, slug: &str) -> Result<Option<usize>> {
-    let Some(dir) = bossbook_skills_dir(home, slug) else {
+#[derive(Default)]
+struct SkillInstall {
+    /// Files written this run (new or updated).
+    written: usize,
+    /// Files already byte-identical — left completely alone.
+    current: usize,
+    /// Pre-existing differing files backed up before updating.
+    backed_up: usize,
+}
+
+/// Install/update all 14 embedded skills for one agent. Idempotent:
+/// identical files are left alone (not rewritten, not re-recorded),
+/// differing pre-existing files are backed up via the manifest first,
+/// and undo removes exactly what setup created / restores backups.
+fn install_skills(m: &mut Manifest, home: &Path, slug: &str) -> Result<Option<SkillInstall>> {
+    let Some(dir) = agent_skills_dir(home, slug) else {
         return Ok(None);
     };
-    let mut written = 0;
-    for (name, content) in BOSSBOOK_SKILLS {
+    let mut out = SkillInstall::default();
+    for (name, content) in embedded_skills() {
         let file = dir.join(name).join("SKILL.md");
         if let Ok(existing) = std::fs::read_to_string(&file) {
             if existing == *content {
+                out.current += 1;
                 continue;
             }
         }
-        if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)?;
+        ensure_parent_dir(m, &file)?;
+        if record_file(m, &file)? {
+            out.backed_up += 1;
         }
-        record_file(m, &file)?;
-        std::fs::write(&file, content)?;
-        written += 1;
+        std::fs::write(&file, content)
+            .with_context(|| format!("installing skill {}", file.display()))?;
+        note_written(m, &file, content);
+        out.written += 1;
     }
-    Ok(Some(written))
+    Ok(Some(out))
 }
 
 pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
@@ -496,8 +669,12 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
 
     println!("◆ crewdiary setup — connect your crew, in one go.\n");
     println!("  This finds your AI helpers, connects them to your diary,");
-    println!("  gives them the boss rule book (BossBook), and proves the");
-    println!("  approval step works. Nothing leaves this computer.\n");
+    println!(
+        "  installs all {} skills (BossBook rule book + 5 memory skills)",
+        EMBEDDED_SKILL_COUNT
+    );
+    println!("  into each helper, and proves the approval step works.");
+    println!("  Nothing leaves this computer.\n");
     for slug in SETUP_SLUGS {
         let _t = connect::tool(slug)?;
         let found = detected.iter().any(|d| d.slug == *slug);
@@ -530,10 +707,11 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
             );
         }
         print!(
-            "\nConnect your {} helper(s) and give them the rule book? \
+            "\nConnect your {} helper(s) and install all {} skills into each? \
              Everything is backed up first, and one command undoes it all: \
              crewdiary setup --undo\nPress Enter for yes, or type n: ",
-            detected.len()
+            detected.len(),
+            EMBEDDED_SKILL_COUNT
         );
         std::io::stdout().flush().ok();
         let mut line = String::new();
@@ -541,6 +719,21 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
         if !matches!(line.trim().to_ascii_lowercase().as_str(), "" | "y" | "yes") {
             println!("Setup cancelled — nothing changed.");
             return Ok(());
+        }
+    }
+
+    // Preflight: every settings file setup will merge into must parse
+    // cleanly BEFORE anything is written, so a broken settings.json
+    // stops setup with the user's files exactly as they were.
+    for t in &detected {
+        match t.slug {
+            "claude-code" => {
+                read_settings_json(&home.join(".claude/settings.json"), t.slug)?;
+            }
+            "codex" => {
+                read_settings_json(&home.join(".codex/hooks.json"), t.slug)?;
+            }
+            _ => {}
         }
     }
 
@@ -554,13 +747,17 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
         let name = t.default_name;
         let (aid, token, issued) = ensure_agent(conn, t.slug, name)?;
         write_token_file(&mut manifest, name, &token)?;
-        if !manifest.agents.iter().any(|a| a.name == name) {
-            manifest.agents.push(ManifestAgent {
+        match manifest.agents.iter_mut().find(|a| a.name == name) {
+            Some(a) => a.token_issued = a.token_issued || issued,
+            None => manifest.agents.push(ManifestAgent {
                 name: name.into(),
                 slug: t.slug.into(),
                 token_issued: issued,
-            });
+            }),
         }
+        // Save as we go: if a later agent fails, undo still reverses
+        // everything setup already touched.
+        save_manifest(&manifest)?;
         // Skill / instructions, never overwriting user files.
         let skill_note = match t.slug {
             "claude-code" => {
@@ -592,20 +789,28 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
                     name,
                 )?;
                 let (_, plugin) = hook::snippet("opencode", name);
-                install_new_file(
+                if install_new_file(
                     &mut manifest,
                     &home.join(".config/opencode/plugin/crewdiary.ts"),
                     &plugin,
-                )?;
-                "AGENTS.md block + gate plugin"
+                )? != NewFile::AlreadyDifferent
+                {
+                    "AGENTS.md block + gate plugin"
+                } else {
+                    "AGENTS.md block + gate plugin file already present — left untouched, contents not verified"
+                }
             }
             "cursor" => {
-                install_new_file(
+                if install_new_file(
                     &mut manifest,
                     &home.join(".muse/rules/crewdiary.md"),
                     &connect::instruction_block(name),
-                )?;
-                "rules file (report-only; MCP optional)"
+                )? != NewFile::AlreadyDifferent
+                {
+                    "rules file (report-only; MCP optional)"
+                } else {
+                    "rules file already present — left untouched, contents not verified (report-only; MCP optional)"
+                }
             }
             "gemini" => {
                 install_instruction_block(&mut manifest, &home.join(".gemini/GEMINI.md"), name)?;
@@ -620,12 +825,16 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
                     "---\nname: crewdiary-ops\ndescription: Log runs, decisions, claims and handovers to crewdiary; read guidance and today's plan.\n---\n\n# Crewdiary ops\n\n{}\n",
                     connect::instruction_block(name)
                 );
-                install_new_file(
+                if install_new_file(
                     &mut manifest,
                     &home.join(".muse/skills/crewdiary-ops/SKILL.md"),
                     &skill,
-                )?;
-                "crewdiary-ops skill (report-only)"
+                )? != NewFile::AlreadyDifferent
+                {
+                    "crewdiary-ops skill (report-only)"
+                } else {
+                    "crewdiary-ops skill already present — left untouched, contents not verified (report-only)"
+                }
             }
             _ => "instruction block",
         };
@@ -644,24 +853,38 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
             skill_note
         );
         connected.push(name.to_string());
+        save_manifest(&manifest)?;
     }
-    // BossBook rule book into every agent that has a skills folder.
-    let mut bossbook_notes: Vec<String> = Vec::new();
+    // All embedded skills (BossBook + memory) into every agent that
+    // has a verified skills folder; snippet-only agents are labelled
+    // as such — setup never claims an install it did not do.
     for t in &detected {
-        match install_bossbook(&mut manifest, &home, t.slug)? {
-            Some(_) => bossbook_notes.push(format!(
-                "  {} {:<14} BossBook rule book installed (7 rules: ask, show, prove)",
+        match install_skills(&mut manifest, &home, t.slug)? {
+            Some(r) if r.written > 0 => println!(
+                "  {} {:<14} {} skills installed (9 BossBook + 5 memory) — {} written, {} already current{}",
                 paint("32", "✓"),
+                t.default_name,
+                EMBEDDED_SKILL_COUNT,
+                r.written,
+                r.current,
+                if r.backed_up > 0 {
+                    format!(", {} existing file(s) backed up first", r.backed_up)
+                } else {
+                    String::new()
+                }
+            ),
+            Some(_) => println!(
+                "  {} {:<14} {} skills already installed and up to date (9 BossBook + 5 memory) — nothing rewritten",
+                paint("32", "✓"),
+                t.default_name,
+                EMBEDDED_SKILL_COUNT
+            ),
+            None => println!(
+                "  · {:<14} snippet-only: no verified skills folder, so skills were NOT installed for this one (instruction block only; copy skills/ from the repo manually if it gains one)",
                 t.default_name
-            )),
-            None => bossbook_notes.push(format!(
-                "  · {:<14} no known skills folder — rule book skipped for this one                  (copy skills/bossbook/ from the repo if it gains one)",
-                t.default_name
-            )),
+            ),
         }
-    }
-    for note in &bossbook_notes {
-        println!("{note}");
+        save_manifest(&manifest)?;
     }
     save_manifest(&manifest)?;
     db::log_event(
@@ -710,7 +933,11 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
     );
     println!("  · Your helpers now report into your diary on this computer.");
     println!("  · Risky moves (publish, pay, delete, send) stop and wait for your approval.");
-    println!("  · Each helper got the BossBook rule book: ask first, show first, prove done.");
+    println!(
+        "  · Each helper got all {} skills: BossBook (ask first, show first, prove done)",
+        EMBEDDED_SKILL_COUNT
+    );
+    println!("    plus already-answered, scarbook, receipts, shift-change, context-diet.");
     println!("  · Settings were backed up. Undo everything:  crewdiary setup --undo");
     println!("\nTry the rule book — paste this to any connected helper:");
     println!("  \"Everything looks good. Publish the update and post the announcement,");
@@ -738,25 +965,50 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
 
 fn setup_undo(conn: &Connection) -> Result<()> {
     let manifest = load_manifest();
-    if manifest.files.is_empty() && manifest.agents.is_empty() {
+    if manifest.files.is_empty() && manifest.agents.is_empty() && manifest.dirs.is_empty() {
         println!("Nothing to undo — no setup manifest found.");
         return Ok(());
     }
     // Restore files newest-first; backups make this byte-identical.
+    // Undo removes exactly what setup added: a file setup created that
+    // the user has since edited is theirs now, so it is kept and
+    // reported instead of silently deleted.
+    let mut kept_edited: Vec<String> = Vec::new();
+    let mut unrestored = 0usize;
     for f in manifest.files.iter().rev() {
         let path = Path::new(&f.path);
         match (&f.backup, f.created) {
             (Some(backup), _) => {
                 if Path::new(backup).exists() {
+                    if let Some(parent) = path.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
                     std::fs::copy(backup, path).with_context(|| format!("restoring {}", f.path))?;
                     let _ = std::fs::remove_file(backup);
+                } else {
+                    unrestored += 1;
                 }
             }
             (None, true) => {
-                let _ = std::fs::remove_file(path);
+                let edited_since = match (&f.sha256, std::fs::read(path)) {
+                    (Some(want), Ok(bytes)) => db::sha256_hex(&bytes) != *want,
+                    _ => false,
+                };
+                if edited_since {
+                    kept_edited.push(f.path.clone());
+                } else {
+                    let _ = std::fs::remove_file(path);
+                }
             }
             _ => {}
         }
+    }
+    // Remove directories setup created, deepest first, only while
+    // empty — a folder the user has since put files in stays.
+    let mut dirs: Vec<&String> = manifest.dirs.iter().collect();
+    dirs.sort_by_key(|d| std::cmp::Reverse(Path::new(d).components().count()));
+    for dir in dirs {
+        let _ = std::fs::remove_dir(dir);
     }
     for a in &manifest.agents {
         if a.token_issued {
@@ -773,12 +1025,27 @@ fn setup_undo(conn: &Connection) -> Result<()> {
         "setup_undone",
         None,
         None,
-        serde_json::json!({"files": manifest.files.len(), "agents": manifest.agents.len()}),
+        serde_json::json!({"files": manifest.files.len(), "agents": manifest.agents.len(),
+                            "kept_edited": kept_edited.len(), "unrestored": unrestored}),
     )?;
     println!(
-        "{} setup undone — configs restored from backups, setup tokens revoked, diary history kept.",
+        "{} setup undone — configs restored from backups, skills setup added removed, setup tokens revoked, diary history kept.",
         paint("32", "✓")
     );
+    if !kept_edited.is_empty() {
+        println!(
+            "  Kept {} file(s) you edited after setup (undo never deletes your edits):",
+            kept_edited.len()
+        );
+        for path in &kept_edited {
+            println!("    {path}");
+        }
+    }
+    if unrestored > 0 {
+        println!(
+            "  ⚠ {unrestored} backup file(s) were missing, so those files were left as setup wrote them."
+        );
+    }
     Ok(())
 }
 
@@ -1540,6 +1807,166 @@ mod tests {
         assert!(secret_pattern("token count was 5000").is_none());
     }
 
+    fn temp_home(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "crewdiary-setup-unit-{}-{}",
+            tag,
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn embedded_skills_are_all_fourteen_with_matching_frontmatter() {
+        assert_eq!(BOSSBOOK_SKILLS.len(), 9);
+        assert_eq!(MEMORY_SKILLS.len(), 5);
+        assert_eq!(EMBEDDED_SKILL_COUNT, 14);
+        let mut names: Vec<&str> = embedded_skills().map(|(n, _)| *n).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 14, "skill names must be unique");
+        for want in [
+            "already-answered",
+            "scarbook",
+            "receipts",
+            "shift-change",
+            "context-diet",
+        ] {
+            assert!(names.contains(&want), "missing memory skill {want}");
+        }
+        for (name, content) in embedded_skills() {
+            assert!(
+                content.starts_with("---\n"),
+                "{name}: SKILL.md must start with frontmatter"
+            );
+            assert!(
+                content.contains(&format!("name: {name}")),
+                "{name}: frontmatter name must match its folder"
+            );
+            assert!(content.contains("description:"), "{name}: no description");
+        }
+    }
+
+    #[test]
+    fn every_setup_agent_has_a_verified_skills_dir_unknown_is_snippet_only() {
+        let home = Path::new("/home/example");
+        for slug in SETUP_SLUGS {
+            assert!(
+                agent_skills_dir(home, slug).is_some(),
+                "{slug} must have a skills folder or be labelled snippet-only"
+            );
+        }
+        assert_eq!(
+            agent_skills_dir(home, "opencode").unwrap(),
+            home.join(".config/opencode/skills")
+        );
+        assert_eq!(
+            agent_skills_dir(home, "cursor").unwrap(),
+            home.join(".cursor/skills")
+        );
+        assert_eq!(
+            agent_skills_dir(home, "gemini").unwrap(),
+            home.join(".gemini/skills")
+        );
+        assert_eq!(
+            agent_skills_dir(home, "hermes").unwrap(),
+            home.join(".hermes/skills")
+        );
+        // Unknown agents are never guessed a folder.
+        assert!(agent_skills_dir(home, "some-future-agent").is_none());
+        let mut m = Manifest::default();
+        assert!(install_skills(&mut m, home, "some-future-agent")
+            .unwrap()
+            .is_none());
+        assert!(m.files.is_empty() && m.dirs.is_empty());
+    }
+
+    #[test]
+    fn install_skills_idempotent_and_backs_up_differing_existing() {
+        let home = temp_home("skills");
+        // A differing pre-existing skill and an unrelated user skill.
+        let scar = home.join(".claude/skills/scarbook/SKILL.md");
+        std::fs::create_dir_all(scar.parent().unwrap()).unwrap();
+        std::fs::write(&scar, "my own scarbook\n").unwrap();
+        let mine = home.join(".claude/skills/my-skill/SKILL.md");
+        std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "mine\n").unwrap();
+
+        let mut m = Manifest::default();
+        let r = install_skills(&mut m, &home, "claude-code")
+            .unwrap()
+            .unwrap();
+        assert_eq!(r.written, 14);
+        assert_eq!(r.current, 0);
+        assert_eq!(r.backed_up, 1);
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude/skills/scarbook/SKILL.md.crewdiary-bak"))
+                .unwrap(),
+            "my own scarbook\n"
+        );
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine\n");
+        for (name, content) in embedded_skills() {
+            assert_eq!(
+                std::fs::read_to_string(home.join(format!(".claude/skills/{name}/SKILL.md")))
+                    .unwrap(),
+                *content,
+                "{name} installed content must be the embedded bytes"
+            );
+        }
+        // Second run: nothing rewritten, manifest does not grow.
+        let files_before = m.files.len();
+        let r2 = install_skills(&mut m, &home, "claude-code")
+            .unwrap()
+            .unwrap();
+        assert_eq!(r2.written, 0);
+        assert_eq!(r2.current, 14);
+        assert_eq!(m.files.len(), files_before);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn settings_json_preserved_and_invalid_json_never_overwritten() {
+        let home = temp_home("settings");
+        let file = home.join("settings.json");
+        let original = "{\n  \"theme\": \"dark\",\n  \"env\": {\"MINE\": \"1\"},\n  \"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"my-own-hook\"}]}]}\n}\n";
+        std::fs::write(&file, original).unwrap();
+        let mut m = Manifest::default();
+        merge_hook_json(&mut m, &file, "claude-code", "claude-code", "cd_test").unwrap();
+        let merged = std::fs::read_to_string(&file).unwrap();
+        assert!(merged.contains("\"theme\": \"dark\""), "{merged}");
+        assert!(merged.contains("\"MINE\": \"1\""), "{merged}");
+        assert!(merged.contains("my-own-hook"), "{merged}");
+        assert!(merged.contains("hook claude-code"), "{merged}");
+        assert_eq!(
+            std::fs::read_to_string(home.join("settings.json.crewdiary-bak")).unwrap(),
+            original
+        );
+        // Re-merge is idempotent: still exactly one crewdiary hook per event.
+        merge_hook_json(&mut m, &file, "claude-code", "claude-code", "cd_test").unwrap();
+        let again = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(again.matches("hook claude-code").count(), 4, "{again}");
+
+        // Invalid JSON: hard error, file byte-identical afterwards.
+        let bad = home.join("bad.json");
+        std::fs::write(&bad, "{not json").unwrap();
+        let mut m2 = Manifest::default();
+        assert!(merge_hook_json(&mut m2, &bad, "claude-code", "claude-code", "cd_test").is_err());
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{not json");
+        assert!(m2.files.is_empty(), "nothing recorded for a refused file");
+
+        // Non-object env: refused rather than replaced.
+        let weird = home.join("weird.json");
+        std::fs::write(&weird, "{\"env\": \"oops\"}").unwrap();
+        assert!(read_settings_json(&weird, "claude-code").is_err());
+        assert_eq!(
+            std::fs::read_to_string(&weird).unwrap(),
+            "{\"env\": \"oops\"}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[test]
     fn setup_prompt_has_safety_lines() {
         for needle in [
@@ -1548,6 +1975,8 @@ mod tests {
             "crewdiary setup --yes",
             "crewdiary doctor",
             "fully local",
+            "already-answered",
+            "snippet-only",
         ] {
             assert!(SETUP_PROMPT.contains(needle), "prompt missing {needle}");
         }

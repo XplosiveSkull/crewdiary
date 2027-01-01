@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // crewdiary npm shim: downloads the matching ready-made binary from
-// GitHub Releases once, caches it in ~/.crewdiary/bin, then runs it.
+// GitHub Releases once, verifies its SHA-256 checksum, caches it in
+// ~/.crewdiary/bin, then runs it.
 // One command for non-coders:  npx crewdiary setup
+// Note: package.json postinstall runs `--download-only || true` so a
+// failed pre-download never breaks `npm install`; first real run
+// retries here and reports clearly if it still fails.
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -40,6 +45,36 @@ function download(url, dest) {
   });
 }
 
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash("sha256");
+    const stream = fs.createReadStream(file);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("end", () => resolve(hash.digest("hex")));
+    stream.on("error", reject);
+  });
+}
+
+async function verifyChecksumFile(archive, assetFile, expectedRaw) {
+  const expected = String(expectedRaw || "").trim().split(/\s+/)[0].toLowerCase();
+  const actual = await sha256File(archive);
+  if (!expected || expected !== actual) {
+    fs.rmSync(archive, { force: true });
+    throw new Error(
+      `checksum mismatch for ${assetFile} — refusing to install ` +
+      `(expected ${expected || "?"}, got ${actual})`
+    );
+  }
+}
+
+async function verifyChecksum(archive, assetFile, baseUrl) {
+  const sumPath = `${archive}.sha256`;
+  await download(`${baseUrl}/${assetFile}.sha256`, sumPath);
+  const expected = fs.readFileSync(sumPath, "utf8");
+  fs.rmSync(sumPath, { force: true });
+  await verifyChecksumFile(archive, assetFile, expected);
+}
+
 async function ensureBinary() {
   if (process.env.CREWDIARY_BINARY) return process.env.CREWDIARY_BINARY;
   const a = asset();
@@ -49,9 +84,11 @@ async function ensureBinary() {
   if (fs.existsSync(exe)) return exe;
   fs.mkdirSync(dir, { recursive: true });
   const archive = path.join(dir, a.file);
-  const url = `https://github.com/${REPO}/releases/download/v${VERSION}/${a.file}`;
+  const baseUrl = `https://github.com/${REPO}/releases/download/v${VERSION}`;
   console.error(`crewdiary: downloading ${a.file} (one time)…`);
-  await download(url, archive);
+  await download(`${baseUrl}/${a.file}`, archive);
+  await verifyChecksum(archive, a.file, baseUrl);
+  console.error("crewdiary: checksum verified");
   if (a.file.endsWith(".zip")) {
     execFileSync("powershell", ["-NoProfile", "-Command",
       `Expand-Archive -Force '${archive}' '${dir}'`], { stdio: "inherit" });
@@ -64,7 +101,7 @@ async function ensureBinary() {
   return exe;
 }
 
-(async () => {
+if (require.main === module) (async () => {
   const args = process.argv.slice(2);
   try {
     const exe = await ensureBinary();
@@ -78,3 +115,5 @@ async function ensureBinary() {
     process.exit(1);
   }
 })();
+
+module.exports = { asset, sha256File, verifyChecksumFile };
