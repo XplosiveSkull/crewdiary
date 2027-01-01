@@ -1,6 +1,6 @@
 [package]
 name = "crewdiary-app"
-version = "0.23.0"
+version = "0.24.0"
 edition = "2021"
 license = "MIT"
 authors = ["XplosiveSkull"]
@@ -8,7 +8,7 @@ description = "crewdiary standalone desktop app — double-click, no terminal"
 
 [lib]
 name = "crewdiary_app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased — Standalone app (Tauri), zero terminal
+## 0.24.0 — 2027-01-01 — Standalone app (Tauri), zero terminal
 - **crewdiary app**: Tauri v2 native window wrapping the same Apple-glass GUI + Rust core in-process (token-guarded loopback, no browser, no console on Windows). Tray icon with pending-verdict tooltip + Open/Freeze/Start-at-login/Quit, native notifications when decisions arrive, single-instance, window size/position remembered, close-to-tray, `crewdiary://` deep link, auto-updater wired to GitHub Releases (signing key is a maintainer secret step — see docs).
 - First-run welcome in the GUI: connect agents (all 14 skills) → test verdict → Decide screen. Errors as GUI cards, never terminal text.
 - Core refactored to a library (`src/lib.rs` + `desktop` facade); CLI unchanged for agents. Installer targets: Windows NSIS .exe, macOS .dmg (arm+intel), Linux AppImage+.deb via CI app-release workflow.
+- **Microsoft Store route prepared**: MSIX packaging in `packaging/msix/` (manifest with Partner Center identity placeholders, exact CD-logo assets, `pack.ps1` builds unsigned `.msix`/`.msixupload` on a Windows runner; the Store signs on publish, giving a verified publisher with no SmartScreen warning). Store listing + privacy pack prepared; submission is a maintainer account step.
 
 ## 0.23.1 — 2027-01-01 — Full-test flaw fixes
 - Settings view no longer renders shifted with a blank band (`#settings` hash anchored to the card id; renamed).

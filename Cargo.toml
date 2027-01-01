@@ -1,6 +1,6 @@
 [package]
 name = "crewdiary"
-version = "0.23.1"
+version = "0.24.0"
 edition = "2021"
 license = "MIT"
 authors = ["XplosiveSkull"]
@@ -8,7 +8,7 @@ description = "You are the boss. Your agents are the crew. Local-first GUI diary
 readme = "README.md"
 repository = "https://github.com/XplosiveSkull/crewdiary"
 keywords = ["ai-agents", "approval", "human-in-the-loop", "journal", "local-first"]
-exclude = ["docs/*.svg", "**/__pycache__/**"]
+exclude = ["docs/*.svg", "**/__pycache__/**", "src-tauri/target/**", "src-tauri/gen/**"]
 categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
