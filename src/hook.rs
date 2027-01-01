@@ -626,6 +626,26 @@ pub fn handle(
                 )?;
                 return Ok((2, "crewdiary FREEZE: your boss froze the crew. All tool calls are blocked until the boss unfreezes in the app.".to_string()));
             }
+            // Already Answered ask-gate: never re-ask the boss.
+            if p.tool.contains("AskUser") {
+                let scope = project.unwrap_or("global");
+                let (code, msg) = crate::answered::hook_ask_gate(conn, &v, scope)?;
+                if code != 0 {
+                    db::log_event(
+                        conn,
+                        "ask_gate_blocked",
+                        Some(aid),
+                        project,
+                        json!({"source": source, "tool": p.tool, "summary": p.summary}),
+                    )?;
+                    return Ok((code, msg));
+                }
+            }
+            // ScarBook: a corrected mistake cannot repeat quietly.
+            let (scar_code, scar_msg) = crate::scar::check_action(conn, &p.scan)?;
+            if scar_code != 0 {
+                return Ok((scar_code, scar_msg));
+            }
             let custom = custom_patterns(conn);
             let risk = classify(&p.tool, &p.scan, &custom);
             // Standing Orders enforcement: violation held for every autonomy.
@@ -798,6 +818,40 @@ pub fn handle(
                     ))
                 }
             }
+        }
+        Event::Prompt => {
+            // ScarBook capture: a boss correction is an order, not a
+            // note. Flag it so the agent compiles the trap now.
+            let prompt = v
+                .get("prompt")
+                .or_else(|| v.get("text"))
+                .or_else(|| v.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if crate::scar::is_correction(prompt) {
+                db::log_event(
+                    conn,
+                    "correction_detected",
+                    Some(aid),
+                    project,
+                    json!({"source": source, "summary": p.summary}),
+                )?;
+                println!(
+                    "{}",
+                    json!({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                           "additionalContext": "ScarBook: the boss just corrected you. Compile it into a trap now: crewdiary scar record --correction <rule> --pattern <repeat pattern> --words <boss exact words>, then replay-prove it blocks. Correct once, never twice."}})
+                );
+            } else {
+                db::log_event(
+                    conn,
+                    "hook_event",
+                    Some(aid),
+                    project,
+                    json!({"source": source, "event": p.raw_event, "tool": p.tool,
+                           "summary": p.summary}),
+                )?;
+            }
+            Ok((0, String::new()))
         }
         _ => {
             db::log_event(

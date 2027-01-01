@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0 — 2027-01-01 — Memory that enforces (five skills, one ledger)
+- Already Answered (`crewdiary answered check|add|list|hook`): ask-gate over the decisions store + captured answers; ALREADY_ANSWERED cites the boss's exact words, STALE asks as a change, supersession never edits history. AskUserQuestion blocked at the hook gate.
+- ScarBook (`crewdiary scar detect|record|check|list`): corrections (Tanglish included) compile to the smallest trap; repeats block in the PreToolUse hook with the boss's words cited.
+- Shift Change (`crewdiary shift make|ack`): judgement handoff packet, incomplete refused, readback ack, expiry fail-closed.
+- Context Diet (`crewdiary diet`): budget-capped world model, estimated savings labelled as estimates.
+- Receipts skill wired to existing `crewdiary proof`; five skills in `skills/` beside BossBook; PRD in docs/PRD-five-features.md. No schema migration — new ledger event kinds only.
+
 ## 0.21.1 — Icon + design consistency
 - Phone PWA icon is now the locked CD brand asset byte-for-byte (assets/crewdiary-logo.svg via include_str!), replacing a hand-drawn variant; favicon + apple-touch-icon added to phone pages.
 - Design tokens aligned to docs/DESIGN-SYSTEM.md values (phone dark palette, per-surface Approve/Reject); doctor no longer prints raw CSS.

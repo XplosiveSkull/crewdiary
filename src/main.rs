@@ -1,3 +1,4 @@
+mod answered;
 mod app;
 mod assets_embedded;
 mod brief;
@@ -5,6 +6,7 @@ mod connect;
 mod daemon;
 mod db;
 mod demo;
+mod diet;
 mod dump;
 mod engine;
 mod features;
@@ -19,7 +21,9 @@ mod notify;
 #[allow(dead_code)] // admission/receipt layer wired progressively (Phase 5)
 mod precedent;
 mod proof;
+mod scar;
 mod setup;
+mod shift;
 mod statusline;
 mod team;
 mod telegram;
@@ -328,10 +332,114 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Already Answered: never ask the boss twice (check before asking)
+    Answered {
+        #[command(subcommand)]
+        action: AnsweredAction,
+    },
+    /// ScarBook: correct once, never twice (corrections become traps)
+    Scar {
+        #[command(subcommand)]
+        action: ScarAction,
+    },
+    /// Shift Change: judgement handoff packet + ack (no ack, no start)
+    Shift {
+        #[command(subcommand)]
+        action: ShiftAction,
+    },
+    /// Context Diet: budget-capped world model instead of re-reading
+    Diet {
+        /// Project folder (default: current folder)
+        #[arg(default_value = ".")]
+        root: String,
+        /// Model budget in characters
+        #[arg(long, default_value_t = 6000)]
+        budget: usize,
+        /// Also write the model to this file
+        #[arg(long, value_name = "FILE")]
+        out: Option<String>,
+    },
     /// Demo data so the first run feels alive
     Demo {
         #[command(subcommand)]
         action: DemoAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum AnsweredAction {
+    /// Check before asking: exit 2 = already answered / stale, cite it
+    Check {
+        question: String,
+        #[arg(long, default_value = "global")]
+        scope: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Capture the boss's answer into the ledger (exact words kept)
+    Add {
+        #[arg(long)]
+        question: String,
+        #[arg(long)]
+        answer: String,
+        #[arg(long, default_value = "global")]
+        scope: String,
+        /// The boss's exact words, any language
+        #[arg(long, default_value = "")]
+        words: String,
+        /// Retire an older answer handle, e.g. decision:3 or event:9
+        #[arg(long)]
+        supersedes: Option<String>,
+    },
+    /// List captured + decided answers (superseded marked)
+    List,
+    /// PreToolUse ask-gate: hook JSON on stdin, exit 2 = blocked
+    Hook {
+        #[arg(long, default_value = "global")]
+        scope: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ScarAction {
+    /// Is this text a boss correction? (Tanglish included)
+    Detect { text: String },
+    /// Compile a correction into a trap that fires at the repeat
+    Record {
+        #[arg(long)]
+        correction: String,
+        /// The repeat pattern to block, e.g. "deploy to prod"
+        #[arg(long)]
+        pattern: String,
+        #[arg(long, default_value = "")]
+        words: String,
+        /// Retire an older scar by its ledger id
+        #[arg(long)]
+        supersedes: Option<i64>,
+    },
+    /// Would this action repeat a scar? Exit 2 = SCAR BLOCKED
+    Check { action: String },
+    /// List scars (superseded marked)
+    List,
+}
+
+#[derive(Subcommand)]
+enum ShiftAction {
+    /// Build a handoff packet from a JSON file (all fields required)
+    Make {
+        #[arg(long)]
+        data: String,
+        #[arg(long, default_value = "handoff.md")]
+        out: String,
+        #[arg(long, default_value_t = 24)]
+        ttl_hours: i64,
+    },
+    /// Receiver readback ack: exit 2 = no ack, no start
+    Ack {
+        #[arg(long)]
+        packet: String,
+        #[arg(long)]
+        readback: String,
     },
 }
 
@@ -2527,6 +2635,184 @@ fn run() -> Result<ExitCode> {
                 &db::clean(&context),
                 &urgency,
                 dry_run,
+            )?;
+        }
+        Cmd::Answered { action } => match action {
+            AnsweredAction::Check {
+                question,
+                scope,
+                json,
+            } => {
+                let answers = answered::load_answers(&conn)?;
+                let v = answered::check(&question, &answers, &scope, 90);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "verdict": v.verdict,
+                            "score": (v.score * 1000.0).round() / 1000.0,
+                            "action": v.action,
+                            "match": v.matched.as_ref().map(|m| serde_json::json!({
+                                "handle": m.handle, "question": m.question,
+                                "answer": m.answer, "scope": m.scope, "date": m.date,
+                            })),
+                        })
+                    );
+                } else {
+                    println!("{} ({:.3}) — {}", v.verdict, v.score, v.action);
+                }
+                if matches!(v.verdict, "ALREADY_ANSWERED" | "STALE") {
+                    return Ok(ExitCode::from(2));
+                }
+            }
+            AnsweredAction::Add {
+                question,
+                answer,
+                scope,
+                words,
+                supersedes,
+            } => {
+                answered::capture(
+                    &conn,
+                    &question,
+                    &answer,
+                    &scope,
+                    &words,
+                    supersedes.as_deref(),
+                )?;
+                println!(
+                    "{} answer captured [{scope}] — never ask twice",
+                    paint("32", "✓")
+                );
+            }
+            AnsweredAction::List => {
+                for a in answered::load_answers(&conn)? {
+                    let mark = if a.superseded { " (superseded)" } else { "" };
+                    println!(
+                        "[{}] {} -> {}{}  ({})",
+                        a.scope,
+                        db::clean(&a.question),
+                        db::clean(&a.answer),
+                        mark,
+                        a.handle
+                    );
+                }
+            }
+            AnsweredAction::Hook { scope } => {
+                use std::io::Read;
+                let mut input = String::new();
+                std::io::stdin()
+                    .take(1024 * 1024)
+                    .read_to_string(&mut input)?;
+                let payload: serde_json::Value =
+                    serde_json::from_str(input.trim()).unwrap_or_else(|_| serde_json::json!({}));
+                let (code, msg) = answered::hook_ask_gate(&conn, &payload, &scope)?;
+                if !msg.is_empty() {
+                    eprintln!("{msg}");
+                }
+                if code != 0 {
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        },
+        Cmd::Scar { action } => match action {
+            ScarAction::Detect { text } => {
+                println!(
+                    "{}",
+                    if scar::is_correction(&text) {
+                        "CORRECTION"
+                    } else {
+                        "NOT_CORRECTION"
+                    }
+                );
+            }
+            ScarAction::Record {
+                correction,
+                pattern,
+                words,
+                supersedes,
+            } => {
+                let trap = scar::record(&conn, &correction, &pattern, &words, supersedes)?;
+                println!(
+                    "{} scar recorded [{trap}] — correct once, never twice",
+                    paint("32", "✓")
+                );
+            }
+            ScarAction::Check { action } => {
+                let (code, msg) = scar::check_action(&conn, &action)?;
+                if code != 0 {
+                    eprintln!("{msg}");
+                    return Ok(ExitCode::from(2));
+                }
+                println!("no scar fires — allowed");
+            }
+            ScarAction::List => {
+                for s in scar::load(&conn)? {
+                    let mark = if s.superseded { " (superseded)" } else { "" };
+                    println!(
+                        "#{} [{}] {}{}",
+                        s.id,
+                        s.trap,
+                        db::clean(&s.correction),
+                        mark
+                    );
+                }
+            }
+        },
+        Cmd::Shift { action } => match action {
+            ShiftAction::Make {
+                data,
+                out,
+                ttl_hours,
+            } => {
+                let raw =
+                    std::fs::read_to_string(&data).with_context(|| format!("reading {data}"))?;
+                let value: serde_json::Value = serde_json::from_str(&raw)
+                    .with_context(|| format!("{data} is not valid JSON"))?;
+                let packet = shift::record_packet(&conn, &value, ttl_hours)?;
+                std::fs::write(&out, shift::render_md(&packet))
+                    .with_context(|| format!("writing {out}"))?;
+                std::fs::write(
+                    format!("{out}.json"),
+                    serde_json::to_string_pretty(&packet)?,
+                )?;
+                println!(
+                    "{} handoff packet written: {out} (+ {out}.json)",
+                    paint("32", "✓")
+                );
+            }
+            ShiftAction::Ack { packet, readback } => {
+                let raw = std::fs::read_to_string(&packet)
+                    .with_context(|| format!("reading {packet}"))?;
+                let value: serde_json::Value = serde_json::from_str(&raw)
+                    .with_context(|| format!("{packet} is not valid JSON"))?;
+                let (ok, reason) = shift::ack(&value, &readback);
+                println!("{}", serde_json::json!({ "ack": ok, "reason": reason }));
+                if !ok {
+                    return Ok(ExitCode::from(2));
+                }
+            }
+        },
+        Cmd::Diet { root, budget, out } => {
+            let report = diet::build_model(std::path::Path::new(&root), budget);
+            if let Some(path) = &out {
+                std::fs::write(path, &report.model).with_context(|| format!("writing {path}"))?;
+            }
+            println!("{}", report.model);
+            println!(
+                "\n[context-diet] est. tokens: full re-read ~{}, model ~{}, saved ~{} (estimate only, chars/4 — not a measured bill)",
+                report.est_tokens_full, report.est_tokens_model, report.est_tokens_saved
+            );
+            db::log_event(
+                &conn,
+                "world_model_built",
+                None,
+                Some(&root),
+                serde_json::json!({
+                    "files": report.files,
+                    "est_tokens_saved": report.est_tokens_saved,
+                    "estimate": true,
+                }),
             )?;
         }
         Cmd::Demo { action } => match action {

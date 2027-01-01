@@ -193,6 +193,45 @@ never lose the record.
 | **Alert hygiene** | Quiet hours, snooze, dedup and minimum-wait rules — your crew interrupts you only when it matters. |
 | **Dark / light + accent picker** | Both themes, your accent colour, dense GUI that uses every pixel. Approve stays green, Reject stays red — always. |
 
+## Memory that enforces — five skills on one ledger
+
+Your agents ask before they act, remember every answer, never repeat
+a corrected mistake, prove "done", hand over cleanly, and start lean.
+Five installable skills (`skills/`) on the same append-only ledger —
+no separate app, no separate install.
+
+### Already Answered — your agents never ask twice
+"Which environment?" — you answered that on 12 Dec: *"staging only,
+never prod."* crewdiary remembers, so your agent cites your own words
+and proceeds instead of asking again (`crewdiary answered check`).
+Changed your mind? It asks as a change — "Still staging, or switch?"
+— never as if it were new. The AskUserQuestion hook blocks re-asks
+at the gate.
+
+### ScarBook — correct once, never twice
+Correct your agent once and the correction becomes a trap
+(`crewdiary scar record`): a gate hook, a guard, or a standing order
+that fires at the exact repeat moment. Saving a note is not learning.
+A scar is.
+
+### Receipts — no proof, no done
+"Done" is a claim. crewdiary freezes checkable criteria before work
+and verifies artifacts after — diff, files, test exit codes
+(`crewdiary proof check`). No proof, **NOT PROVEN** stamp, and the
+agent continues or confesses.
+
+### Shift Change — hand the shift, lose nothing
+Usage limit hit mid-task? One packet (`crewdiary shift make`) —
+goal, done, tried/failed, decisions, proof, next step,
+must-not-change — and the next agent reads it back before touching
+anything. No ack, no start.
+
+### Context Diet — start lean, not from zero
+Your agent re-reads your whole project every morning. crewdiary hands
+it a budget-capped world model instead (`crewdiary diet`) — key
+files, entry points, your decisions and scars — and shows the
+estimated tokens saved, labelled as an estimate.
+
 ## One app, every screen
 
 A full GUI, dense by design — every pixel earns its place, no empty

@@ -1,0 +1,25 @@
+{
+  "_comment": "Hook wiring for the five memory skills. crewdiary hook claude-code already enforces the ask-gate (AskUserQuestion), scar check (every PreToolUse) and correction detection (UserPromptSubmit) internally; these entries are for agents wired tool-by-tool.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [{ "type": "command", "command": "crewdiary answered hook" }]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [{ "type": "command", "command": "crewdiary hook claude-code" }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "crewdiary proof check --decision <id> # NOT PROVEN blocks done-claims" }]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [{ "type": "command", "command": "crewdiary diet . --budget 6000" }]
+      }
+    ]
+  }
+}
