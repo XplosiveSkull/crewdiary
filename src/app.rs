@@ -12,8 +12,8 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
 use std::io::{Read, Write};
 
-pub fn run(conn: &Connection, port: u16, no_open: bool) -> Result<()> {
-    let token = db::new_token("app");
+pub fn run(_conn: &Connection, port: u16, no_open: bool) -> Result<()> {
+    let token = std::sync::Arc::new(db::new_token("app"));
     let listener = std::net::TcpListener::bind(("127.0.0.1", port))
         .with_context(|| format!("binding 127.0.0.1:{port} (port busy? try --port)"))?;
     let url = format!("http://127.0.0.1:{port}/?t={token}");
@@ -22,14 +22,53 @@ pub fn run(conn: &Connection, port: u16, no_open: bool) -> Result<()> {
     if !no_open {
         open_browser(&url);
     }
+    serve(listener, token)
+}
+
+/// Tauri shell entry: bind an ephemeral loopback port, serve the
+/// glass GUI in a background thread, return the token-guarded URL.
+/// Same per-launch token + cookie + header auth as the CLI app;
+/// the token never leaves this process except into the webview.
+pub fn serve_embedded() -> Result<String> {
+    let token = std::sync::Arc::new(db::new_token("app"));
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .context("binding embedded app server on 127.0.0.1")?;
+    let port = listener.local_addr()?.port();
+    let url = format!("http://127.0.0.1:{port}/?t={token}");
+    std::thread::spawn(move || {
+        let _ = serve(listener, token);
+    });
+    Ok(url)
+}
+
+fn serve(listener: std::net::TcpListener, token: std::sync::Arc<String>) -> Result<()> {
+    // Each connection thread opens its own DB handle (Connection is
+    // not Sync; WAL + busy timeout make this safe) so one slow
+    // client cannot stall the whole app.
     for stream in listener.incoming() {
         match stream {
             Ok(mut s) => {
-                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(3)));
-                if let Err(e) = handle(conn, &mut s, &token) {
-                    let body = serde_json::json!({"error": e.to_string()}).to_string();
-                    reply(&mut s, "400 Bad Request", "application/json", &body);
-                }
+                let token = std::sync::Arc::clone(&token);
+                std::thread::spawn(move || {
+                    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+                    match db::open_db() {
+                        Ok(conn) => {
+                            if let Err(e) = handle(&conn, &mut s, &token) {
+                                let body = serde_json::json!({"error": e.to_string()}).to_string();
+                                reply(&mut s, "400 Bad Request", "application/json", &body);
+                            }
+                        }
+                        Err(e) => {
+                            let body = serde_json::json!({"error": e.to_string()}).to_string();
+                            reply(
+                                &mut s,
+                                "500 Internal Server Error",
+                                "application/json",
+                                &body,
+                            );
+                        }
+                    }
+                });
             }
             Err(_) => continue,
         }
@@ -57,46 +96,130 @@ fn reply_bytes(s: &mut std::net::TcpStream, status: &str, ctype: &str, body: &[u
     let _ = s.write_all(body);
 }
 
-fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result<()> {
-    // Read until headers + full body arrive (a single read can race
-    // and see only the first packet, e.g. "GET ").
+/// Exact query-param lookup: key must match a whole `key=value`
+/// pair. (Substring search accepted `xt=<token>`, `<token>` anywhere
+/// in the path, or a longer value with the token as prefix.)
+fn query_param<'a>(path: &'a str, key: &str) -> Option<&'a str> {
+    let query = path.split_once('?')?.1;
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        if k == key {
+            Some(v)
+        } else {
+            None
+        }
+    })
+}
+
+/// Path with the `t` param stripped (other params kept), for the
+/// redirect that moves the token out of the URL into a cookie.
+fn path_without_token(path: &str) -> String {
+    let (base, query) = match path.split_once('?') {
+        Some((b, q)) => (b, q),
+        None => return path.to_string(),
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| pair.split_once('=').map(|(k, _)| k) != Some("t"))
+        .filter(|pair| !pair.is_empty())
+        .collect();
+    if kept.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base}?{}", kept.join("&"))
+    }
+}
+
+fn cookie_value(req: &str, name: &str) -> Option<String> {
+    req.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        if !k.trim().eq_ignore_ascii_case("cookie") {
+            return None;
+        }
+        v.split(';').find_map(|kv| {
+            let (ck, cv) = kv.trim().split_once('=')?;
+            if ck == name {
+                Some(cv.to_string())
+            } else {
+                None
+            }
+        })
+    })
+}
+
+/// Read until headers + Content-Length body are complete, with caps
+/// (16 KB headers, 1 MB body). Returns None when a cap is exceeded.
+fn read_request(s: &mut std::net::TcpStream) -> Option<String> {
+    const MAX_HEADER: usize = 16 * 1024;
+    const MAX_BODY: usize = 1_048_576;
     let mut raw: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
-        match s.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                raw.extend_from_slice(&chunk[..n]);
-                if raw.len() > 1_048_576 {
-                    break;
-                }
-                let text = String::from_utf8_lossy(&raw);
-                if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                    let len: usize = head
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .and_then(|v| v.trim().parse().ok())
-                        })
-                        .unwrap_or(0);
-                    if body.len() >= len {
-                        break;
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&raw[..pos]);
+            let len: usize = head
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        v.trim().parse().ok()
+                    } else {
+                        None
                     }
-                }
+                })
+                .unwrap_or(0);
+            if len > MAX_BODY {
+                return None;
             }
-            Err(_) => break,
+            if raw.len() >= pos + 4 + len {
+                raw.truncate(pos + 4 + len);
+                return Some(String::from_utf8_lossy(&raw).into_owned());
+            }
+        } else if raw.len() > MAX_HEADER {
+            return None;
+        }
+        match s.read(&mut chunk) {
+            Ok(0) => return Some(String::from_utf8_lossy(&raw).into_owned()),
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Err(_) => return Some(String::from_utf8_lossy(&raw).into_owned()),
+        }
+        if raw.len() > MAX_HEADER + MAX_BODY {
+            return None;
         }
     }
-    let req = String::from_utf8_lossy(&raw).to_string();
+}
+
+fn reply_redirect_with_cookie(s: &mut std::net::TcpStream, location: &str, token: &str) {
+    // Session cookie (no Max-Age): the per-launch token dies with
+    // the process anyway. HttpOnly + SameSite=Strict, loopback only.
+    let _ = write!(
+        s,
+        "HTTP/1.1 303 See Other\r\nLocation: {location}\r\nSet-Cookie: cd_app={token}; Path=/; HttpOnly; SameSite=Strict\r\nContent-Length: 0\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    );
+}
+
+fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result<()> {
+    let Some(req) = read_request(s) else {
+        reply(
+            s,
+            "413 Payload Too Large",
+            "application/json",
+            "{\"error\":\"request too large\"}",
+        );
+        return Ok(());
+    };
     let mut parts = req.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/").to_string();
     let body = req.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
-    let authed = req.lines().any(|l| {
-        l.to_ascii_lowercase().starts_with("x-crewdiary-token:")
-            && db::hash_eq(l.split(':').nth(1).unwrap_or("").trim(), token)
-    }) || path.contains(&format!("t={token}"));
+    let header_authed = req.lines().any(|l| {
+        l.split_once(':').is_some_and(|(k, v)| {
+            k.trim().eq_ignore_ascii_case("x-crewdiary-token") && db::hash_eq(v.trim(), token)
+        })
+    });
+    let cookie_authed = cookie_value(&req, "cd_app").is_some_and(|v| db::hash_eq(&v, token));
+    let query_authed = query_param(&path, "t").is_some_and(|v| db::hash_eq(v, token));
+    let authed = header_authed || cookie_authed || query_authed;
 
     if method == "GET" && (path == "/" || path.starts_with("/?")) {
         if !authed {
@@ -106,6 +229,14 @@ fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result
                 "text/plain",
                 "Open crewdiary from the link printed in your terminal.\n",
             );
+            return Ok(());
+        }
+        if query_authed {
+            // Move the token out of the URL (browser history,
+            // screenshots) into an HttpOnly cookie, then reload
+            // clean. API calls keep using the header token embedded
+            // in the page; the cookie also authenticates reloads.
+            reply_redirect_with_cookie(s, &path_without_token(&path), token);
             return Ok(());
         }
         reply(
@@ -221,6 +352,7 @@ fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result
                 "precedents": crate::engine::list_precedents(conn).unwrap_or_default(),
                 "board": board, "decision_journal": decision_journal,
                 "planner": {"linked_calendars": linked, "calendar_read_only": true},
+                "first_run": db::is_empty_home(conn).unwrap_or(false),
                 "positioning": "Agents write the diary, ask before risky moves, you approve in one screen — they can never approve themselves."});
             reply(s, "200 OK", "application/json", &out.to_string());
         }
@@ -527,6 +659,21 @@ fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result
             crate::engine::revoke_precedent(conn, v["id"].as_i64().context("id")?, &actor.name)?;
             reply(s, "200 OK", "application/json", "{\"ok\":true}");
         }
+        ("POST", "/api/setup-all") => {
+            // First-run / Connect: install all skills into every
+            // detected agent. Boss-only surface (token-guarded app).
+            let actor = team::current_actor(conn)?;
+            team::require_write(&actor, "Setup")?;
+            match crate::setup::setup(conn, true, false) {
+                Ok(()) => reply(s, "200 OK", "application/json", "{\"ok\":true}"),
+                Err(e) => reply(
+                    s,
+                    "400 Bad Request",
+                    "application/json",
+                    &serde_json::json!({"error": e.to_string()}).to_string(),
+                ),
+            }
+        }
         ("POST", "/api/test-gate") => {
             // One-click proof: a TEST gate decision lands in Decide queue.
             let actor = team::current_actor(conn)?;
@@ -693,7 +840,7 @@ const PAGE: &str = include_str!("app_page.html");
 
 #[cfg(test)]
 mod tests {
-    use super::PAGE;
+    use super::{path_without_token, query_param, PAGE};
 
     #[test]
     fn page_is_paper_ledger_not_dark_dashboard() {
@@ -701,7 +848,21 @@ mod tests {
         // logo, numbered ledger rows, approve/reject colours locked.
         for needle in [
             "Paper Ledger",
+            // current glass token block (light + dark), not the old
+            // Paper Ledger canvas token
+            "--amb-1:#D9E2EC",
             "--amb-3:#F5F5F7",
+            "--glass:rgba(255,255,255,.82)",
+            "--glass-control:rgba(255,255,255,.60)",
+            "--glass-edge:rgba(255,255,255,.70)",
+            "--blur:28px",
+            "backdrop-filter:blur(var(--blur))",
+            "html[data-theme=\"dark\"]",
+            "--glass:rgba(30,32,37,.80)",
+            // hash routing + visible load-error state (audit H5)
+            "hashchange",
+            "location.hash",
+            "loaderror",
             "SF Pro Text",
             "--font-ui:-apple-system",
             "waiting on you",
@@ -746,6 +907,10 @@ mod tests {
             assert!(PAGE.contains(needle), "page missing {needle}");
         }
         // The rejected dark-dashboard generations are gone.
+        assert!(
+            !PAGE.contains("--canvas:#F6F4EF"),
+            "stale canvas token back"
+        );
         for gone in [
             "--bg:#0f0f10",
             "data-theme=blush",
@@ -757,5 +922,27 @@ mod tests {
         ] {
             assert!(!PAGE.contains(gone), "page still has {gone}");
         }
+    }
+
+    #[test]
+    fn query_token_parse_is_exact_not_substring() {
+        assert_eq!(query_param("/?t=app_abc", "t"), Some("app_abc"));
+        assert_eq!(
+            query_param("/?view=journal&t=app_abc", "t"),
+            Some("app_abc")
+        );
+        // Substring lookalikes must not authenticate.
+        assert_eq!(query_param("/?xt=app_abc", "t"), None);
+        assert_eq!(query_param("/t=app_abc", "t"), None);
+        assert_eq!(query_param("/?t", "t"), None);
+        assert_eq!(query_param("/", "t"), None);
+        // A longer value is a different value (hash_eq then fails).
+        assert_eq!(query_param("/?t=app_abcEXTRA", "t"), Some("app_abcEXTRA"));
+        assert_eq!(path_without_token("/?t=app_abc"), "/");
+        assert_eq!(
+            path_without_token("/?view=journal&t=app_abc&theme=dark"),
+            "/?view=journal&theme=dark"
+        );
+        assert_eq!(path_without_token("/"), "/");
     }
 }

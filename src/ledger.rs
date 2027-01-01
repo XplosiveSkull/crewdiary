@@ -193,6 +193,61 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_writers_do_not_fork_the_chain() {
+        // Hook + app + daemon writing at once is the normal case:
+        // BEGIN IMMEDIATE in log_event must serialise read-prev+insert.
+        let dir = std::env::temp_dir().join(format!(
+            "crewdiary-ledger-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ledger.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA journal_mode=WAL;
+                 CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL,
+                 kind TEXT NOT NULL, agent_id INTEGER, project TEXT,
+                 payload_json TEXT NOT NULL DEFAULT '{}', prev_hash TEXT, entry_hash TEXT);",
+            )
+            .unwrap();
+        }
+        let handles: Vec<_> = (0..8)
+            .map(|t| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let conn = Connection::open(&path).unwrap();
+                    conn.busy_timeout(std::time::Duration::from_secs(30))
+                        .unwrap();
+                    for i in 0..25 {
+                        db::log_event(
+                            &conn,
+                            "concurrent",
+                            Some(t),
+                            None,
+                            serde_json::json!({"thread": t, "i": i}),
+                        )
+                        .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let conn = Connection::open(&path).unwrap();
+        let report = verify_chain(&conn).unwrap();
+        assert_eq!(report.checked, 200);
+        assert_eq!(report.first_broken, None);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn expiry_tiers() {
         assert_eq!(expiry_hours("high"), 4);
         assert_eq!(expiry_hours("normal"), 24);

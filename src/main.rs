@@ -1,41 +1,13 @@
-mod answered;
-mod app;
-mod assets_embedded;
-mod brief;
-mod connect;
-mod daemon;
-mod db;
-mod demo;
-mod diet;
-mod dump;
-mod engine;
-mod features;
-mod hands;
-mod hook;
-mod html;
-mod journal;
-mod ledger;
-mod mcp;
-mod mobile;
-mod notify;
-#[allow(dead_code)] // admission/receipt layer wired progressively (Phase 5)
-mod precedent;
-mod proof;
-mod scar;
-mod setup;
-mod shift;
-mod statusline;
-mod team;
-mod telegram;
-mod tokens;
-mod tunnel;
-mod voice;
-mod widget;
+use crewdiary::paint;
+use crewdiary::{
+    answered, app, brief, connect, daemon, db, demo, diet, dump, engine, features, hands, hook,
+    html, journal, ledger, mcp, mobile, notify, precedent, proof, scar, setup, shift, statusline,
+    team, telegram, tunnel, voice, widget,
+};
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use rusqlite::params;
-use std::io::IsTerminal;
 use std::process::ExitCode;
 
 #[derive(Parser)]
@@ -1089,18 +1061,6 @@ enum DemoAction {
         #[arg(long)]
         force: bool,
     },
-}
-
-pub fn colour_enabled() -> bool {
-    std::env::var_os("NO_COLOR").is_none() && std::io::stdout().is_terminal()
-}
-
-pub fn paint(code: &str, s: &str) -> String {
-    if colour_enabled() {
-        format!("\x1b[{code}m{s}\x1b[0m")
-    } else {
-        s.to_string()
-    }
 }
 
 fn valid_autonomy(s: &str) -> Result<()> {
@@ -2759,40 +2719,56 @@ fn run() -> Result<ExitCode> {
                 }
             }
         },
-        Cmd::Shift { action } => match action {
-            ShiftAction::Make {
-                data,
-                out,
-                ttl_hours,
-            } => {
-                let raw =
-                    std::fs::read_to_string(&data).with_context(|| format!("reading {data}"))?;
-                let value: serde_json::Value = serde_json::from_str(&raw)
-                    .with_context(|| format!("{data} is not valid JSON"))?;
-                let packet = shift::record_packet(&conn, &value, ttl_hours)?;
-                std::fs::write(&out, shift::render_md(&packet))
-                    .with_context(|| format!("writing {out}"))?;
-                std::fs::write(
-                    format!("{out}.json"),
-                    serde_json::to_string_pretty(&packet)?,
-                )?;
-                println!(
-                    "{} handoff packet written: {out} (+ {out}.json)",
-                    paint("32", "✓")
-                );
-            }
-            ShiftAction::Ack { packet, readback } => {
-                let raw = std::fs::read_to_string(&packet)
-                    .with_context(|| format!("reading {packet}"))?;
-                let value: serde_json::Value = serde_json::from_str(&raw)
-                    .with_context(|| format!("{packet} is not valid JSON"))?;
-                let (ok, reason) = shift::ack(&value, &readback);
-                println!("{}", serde_json::json!({ "ack": ok, "reason": reason }));
-                if !ok {
-                    return Ok(ExitCode::from(2));
+        Cmd::Shift { action } => {
+            match action {
+                ShiftAction::Make {
+                    data,
+                    out,
+                    ttl_hours,
+                } => {
+                    let raw = std::fs::read_to_string(&data)
+                        .with_context(|| format!("reading {data}"))?;
+                    let value: serde_json::Value = serde_json::from_str(&raw)
+                        .with_context(|| format!("{data} is not valid JSON"))?;
+                    let packet = shift::record_packet(&conn, &value, ttl_hours)?;
+                    std::fs::write(&out, shift::render_md(&packet))
+                        .with_context(|| format!("writing {out}"))?;
+                    std::fs::write(
+                        format!("{out}.json"),
+                        serde_json::to_string_pretty(&packet)?,
+                    )?;
+                    println!(
+                        "{} handoff packet written: {out} (+ {out}.json)",
+                        paint("32", "✓")
+                    );
+                }
+                ShiftAction::Ack { packet, readback } => {
+                    // `shift make --out handoff.md` writes handoff.md + handoff.md.json;
+                    // accept either path so the .md never traps the receiver.
+                    let json_sibling = format!("{packet}.json");
+                    let packet_path = if std::path::Path::new(&json_sibling).exists()
+                        && serde_json::from_str::<serde_json::Value>(
+                            &std::fs::read_to_string(&packet).unwrap_or_default(),
+                        )
+                        .is_err()
+                    {
+                        json_sibling
+                    } else {
+                        packet.clone()
+                    };
+                    let raw = std::fs::read_to_string(&packet_path)
+                        .with_context(|| format!("reading {packet_path}"))?;
+                    let value: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
+                    format!("{packet_path} is not valid JSON — ack the .md.json packet from shift make")
+                })?;
+                    let (ok, reason) = shift::ack(&value, &readback);
+                    println!("{}", serde_json::json!({ "ack": ok, "reason": reason }));
+                    if !ok {
+                        return Ok(ExitCode::from(2));
+                    }
                 }
             }
-        },
+        }
         Cmd::Diet { root, budget, out } => {
             let report = diet::build_model(std::path::Path::new(&root), budget);
             if let Some(path) = &out {

@@ -10,8 +10,9 @@ use anyhow::{bail, Context, Result};
 use chrono::Datelike as _;
 use rusqlite::{params, Connection};
 use std::collections::HashSet;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 fn pid_file() -> PathBuf {
@@ -500,7 +501,7 @@ pub fn run(interval: u64, webhook: bool, webhook_port: u16) -> Result<()> {
         interval,
         if webhook { "on (127.0.0.1)" } else { "off" }
     ));
-    let mut limiter = crate::tunnel::RateLimiter::default();
+    let limiter = Arc::new(Mutex::new(crate::tunnel::RateLimiter::default()));
     let listener = if webhook {
         Some(
             std::net::TcpListener::bind(("127.0.0.1", webhook_port))
@@ -537,10 +538,21 @@ pub fn run(interval: u64, webhook: bool, webhook_port: u16) -> Result<()> {
                 break;
             }
             if let Some(l) = &listener {
-                match l.accept() {
-                    Ok((stream, _)) => handle_webhook(stream, &mut limiter),
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(e) => log_line(&format!("webhook accept error: {e}")),
+                // Drain every pending connection; each runs on its
+                // own thread so a slow client cannot stall the tick
+                // loop or other webhook calls.
+                loop {
+                    match l.accept() {
+                        Ok((stream, _)) => {
+                            let limiter = Arc::clone(&limiter);
+                            std::thread::spawn(move || handle_webhook(stream, limiter));
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                        Err(e) => {
+                            log_line(&format!("webhook accept error: {e}"));
+                            break;
+                        }
+                    }
                 }
             }
             std::thread::sleep(Duration::from_millis(250));
@@ -556,26 +568,39 @@ pub fn run(interval: u64, webhook: bool, webhook_port: u16) -> Result<()> {
 /// Advanced + off by default: token required (tokenless refused),
 /// rate-limited, audit-logged, agent-safe verbs only. Shared with
 /// `crewdiary tunnel serve` — see src/tunnel.rs + docs/TUNNEL.md.
-fn handle_webhook(mut stream: std::net::TcpStream, limiter: &mut crate::tunnel::RateLimiter) {
+fn handle_webhook(
+    mut stream: std::net::TcpStream,
+    limiter: Arc<Mutex<crate::tunnel::RateLimiter>>,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let mut buf = vec![0u8; 65536];
-    let n = stream.read(&mut buf).unwrap_or(0);
-    let req = String::from_utf8_lossy(&buf[..n]).to_string();
-    let (status, body) =
-        match db::open_db().and_then(|conn| crate::tunnel::dispatch(&conn, &req, limiter)) {
-            Ok(msg) => ("200 OK", msg),
-            Err(e) => {
-                let msg = format!("{e:#}");
-                let status = if msg.contains("rate limit") {
-                    "429 Too Many Requests"
-                } else if msg.contains("token") {
-                    "401 Unauthorized"
-                } else {
-                    "400 Bad Request"
-                };
-                (status, msg)
-            }
-        };
+    // Read until headers + Content-Length body complete (caps in
+    // tunnel::read_request); a single read truncated slow bodies.
+    let Some(req) = crate::tunnel::read_request(&mut stream) else {
+        let body = "request too large (64KB max)";
+        let _ = write!(
+            stream,
+            "HTTP/1.1 413 Payload Too Large\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        return;
+    };
+    let (status, body) = match db::open_db().and_then(|conn| {
+        let mut limiter = limiter.lock().unwrap_or_else(|e| e.into_inner());
+        crate::tunnel::dispatch(&conn, &req, &mut limiter)
+    }) {
+        Ok(msg) => ("200 OK", msg),
+        Err(e) => {
+            let msg = format!("{e:#}");
+            let status = if msg.contains("rate limit") {
+                "429 Too Many Requests"
+            } else if msg.contains("token") {
+                "401 Unauthorized"
+            } else {
+                "400 Bad Request"
+            };
+            (status, msg)
+        }
+    };
     let _ = write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

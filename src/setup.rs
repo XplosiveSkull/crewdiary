@@ -65,6 +65,84 @@ pub fn secret_pattern(text: &str) -> Option<&'static str> {
     None
 }
 
+/// Redact secrets from text that will be stored/logged (audit M8).
+/// Reuses `secret_pattern` as the tripwire; when it fires, the
+/// secret-shaped parts are replaced with `[redacted]` so the diary
+/// keeps the shape of what happened without keeping the credential.
+/// Best-effort safety net, same honesty label as the guard.
+pub fn redact_secrets(text: &str) -> String {
+    if secret_pattern(text).is_none() {
+        return text.to_string();
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("-----begin") && lower.contains("private key-----") {
+        return "[redacted private-key block]".to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut prev_bearer = false;
+    for chunk in text.split_inclusive(char::is_whitespace) {
+        let (word, ws) = match chunk.find(char::is_whitespace) {
+            Some(i) => (&chunk[..i], &chunk[i..]),
+            None => (chunk, ""),
+        };
+        if word.is_empty() {
+            out.push_str(chunk);
+            continue;
+        }
+        let word_l = word.to_ascii_lowercase();
+        let replaced: Option<String> = if prev_bearer && word.len() >= 8 {
+            Some("[redacted]".into())
+        } else if let Some((k, _v)) = word.split_once('=') {
+            let ku = k.to_ascii_uppercase();
+            if ku.contains("SECRET")
+                || ku.contains("TOKEN")
+                || ku.contains("PASSWORD")
+                || ku.contains("API_KEY")
+                || ku.contains("APIKEY")
+            {
+                // Keep trailing JSON/punctuation shape.
+                let tail: String = word
+                    .chars()
+                    .rev()
+                    .take_while(|c| matches!(c, '"' | '\'' | ',' | '}' | ']'))
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                Some(format!("{k}=[redacted]{tail}"))
+            } else {
+                None
+            }
+        } else if word.contains("://") {
+            // scheme://user:pass@host -> scheme://user:[redacted]@host
+            word.split_once("://").and_then(|(scheme, rest)| {
+                rest.split_once('@').and_then(|(userinfo, host)| {
+                    userinfo
+                        .split_once(':')
+                        .map(|(user, _)| format!("{scheme}://{user}:[redacted]@{host}"))
+                })
+            })
+        } else {
+            let w = word.trim_matches(|c| matches!(c, '"' | '\'' | '`' | ',' | '}' | ']'));
+            if (w.starts_with("sk-") && w.len() >= 20)
+                || (w.starts_with("ghp_") && w.len() >= 20)
+                || (w.starts_with("github_pat_") && w.len() >= 20)
+                || (w.starts_with("AKIA") && w.len() == 20)
+                || (w.starts_with("xoxb-") && w.len() >= 20)
+            {
+                Some(word.replace(w, "[redacted]"))
+            } else {
+                None
+            }
+        };
+        prev_bearer = word_l.trim_matches(|c| matches!(c, '"' | '\'' | ':')) == "bearer"
+            || word_l.ends_with("bearer");
+        out.push_str(replaced.as_deref().unwrap_or(word));
+        out.push_str(ws);
+    }
+    out
+}
+
 pub fn guard_text(conn: &Connection, agent_id: Option<i64>, what: &str, text: &str) -> Result<()> {
     if let Some(pat) = secret_pattern(text) {
         // Log the hit WITHOUT the secret text.
@@ -963,12 +1041,151 @@ pub fn setup(conn: &Connection, yes: bool, undo: bool) -> Result<()> {
     Ok(())
 }
 
+/// Known locations setup may touch (audit M7): agent config dirs
+/// under the user's home, plus crewdiary's own token dir. A manifest
+/// is agent-writable JSON, so undo must never copy/delete outside
+/// these roots, however the manifest is tampered with.
+fn undo_roots(home: &Path, crew_home: &Path) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = [
+        ".claude",
+        ".codex",
+        ".config/opencode",
+        ".cursor",
+        ".gemini",
+        ".hermes",
+        ".muse",
+        ".agents",
+    ]
+    .iter()
+    .map(|d| home.join(d))
+    .collect();
+    roots.push(crew_home.join("tokens"));
+    roots
+}
+
+/// Lexically normalise (resolve `.`/`..` without touching disk).
+/// Returns None for relative paths or paths escaping via `..`.
+fn normalise_absolute(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::RootDir => out.push(c.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            Component::Normal(part) => out.push(part),
+            Component::Prefix(_) => out.push(c.as_os_str()),
+        }
+    }
+    Some(out)
+}
+
+/// Is `path` a file/dir undo may touch? Must sit strictly under a
+/// known root (or be a root/ancestor dir setup created, when
+/// `allow_root`), contain no `..` escape after normalisation, and —
+/// when its parent exists — not escape through a symlinked parent.
+fn undo_path_allowed(path: &Path, home: &Path, crew_home: &Path, allow_root: bool) -> bool {
+    let Some(norm) = normalise_absolute(path) else {
+        return false;
+    };
+    let roots = undo_roots(home, crew_home);
+    let lexical_ok = roots.iter().any(|r| {
+        let Some(rn) = normalise_absolute(r) else {
+            return false;
+        };
+        norm.starts_with(&rn) && (allow_root || norm != rn)
+    }) || (allow_root
+        && [home.join(".config"), home.to_path_buf()]
+            .iter()
+            .any(|r| normalise_absolute(r).as_ref() == Some(&norm)));
+    if !lexical_ok {
+        return false;
+    }
+    // Symlink escape: the canonical target (or, for a not-yet-
+    // restored file, its canonical parent) must still sit under
+    // the canonical version of a known root. A missing directory
+    // is a no-op for undo, so it needs no canonical check.
+    let canon_roots: Vec<PathBuf> = roots
+        .iter()
+        .filter_map(|r| {
+            // Canonicalise the deepest existing ancestor, then
+            // re-attach the rest, so not-yet-created roots
+            // (restore case) still compare correctly.
+            let rn = normalise_absolute(r)?;
+            let mut anc: &Path = &rn;
+            let mut suffix = PathBuf::new();
+            loop {
+                if let Ok(c) = anc.canonicalize() {
+                    return Some(c.join(&suffix));
+                }
+                suffix = Path::new(anc.file_name()?).join(&suffix);
+                anc = anc.parent()?;
+            }
+        })
+        .collect();
+    if let Ok(canon) = norm.canonicalize() {
+        if !canon_roots
+            .iter()
+            .any(|r| canon.starts_with(r) && (allow_root || canon != *r))
+        {
+            return false;
+        }
+    } else if !allow_root {
+        if let Some(parent) = norm.parent() {
+            if let Ok(canon_parent) = parent.canonicalize() {
+                if !canon_roots.iter().any(|r| canon_parent.starts_with(r)) {
+                    return false;
+                }
+            }
+        }
+    }
+    // A symlinked target file itself is never followed by undo.
+    if let Ok(md) = std::fs::symlink_metadata(&norm) {
+        if md.file_type().is_symlink() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Agent names from the manifest become token-file paths; only a
+/// plain name may do that (no separators, no `..`).
+fn safe_agent_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 fn setup_undo(conn: &Connection) -> Result<()> {
     let manifest = load_manifest();
     if manifest.files.is_empty() && manifest.agents.is_empty() && manifest.dirs.is_empty() {
         println!("Nothing to undo — no setup manifest found.");
         return Ok(());
     }
+    // M7: the manifest is agent-writable, so every path in it is
+    // untrusted. Only known agent-config locations may be restored
+    // or deleted; anything else is refused and reported, and the
+    // manifest is kept so the boss can inspect it.
+    let absolutize = |p: PathBuf| {
+        if p.is_absolute() {
+            p
+        } else {
+            std::env::current_dir().map(|cwd| cwd.join(&p)).unwrap_or(p)
+        }
+    };
+    let home = absolutize(user_home());
+    let crew_home = absolutize(db::home_dir());
+    let mut refused: Vec<String> = Vec::new();
     // Restore files newest-first; backups make this byte-identical.
     // Undo removes exactly what setup added: a file setup created that
     // the user has since edited is theirs now, so it is kept and
@@ -977,8 +1194,20 @@ fn setup_undo(conn: &Connection) -> Result<()> {
     let mut unrestored = 0usize;
     for f in manifest.files.iter().rev() {
         let path = Path::new(&f.path);
+        if !undo_path_allowed(path, &home, &crew_home, false) {
+            refused.push(f.path.clone());
+            continue;
+        }
         match (&f.backup, f.created) {
             (Some(backup), _) => {
+                // The only backup setup ever writes sits beside the
+                // file with a fixed suffix; anything else is forged.
+                if *backup != format!("{}.crewdiary-bak", f.path)
+                    || !undo_path_allowed(Path::new(backup), &home, &crew_home, false)
+                {
+                    refused.push(backup.clone());
+                    continue;
+                }
                 if Path::new(backup).exists() {
                     if let Some(parent) = path.parent() {
                         let _ = std::fs::create_dir_all(parent);
@@ -1008,9 +1237,17 @@ fn setup_undo(conn: &Connection) -> Result<()> {
     let mut dirs: Vec<&String> = manifest.dirs.iter().collect();
     dirs.sort_by_key(|d| std::cmp::Reverse(Path::new(d).components().count()));
     for dir in dirs {
-        let _ = std::fs::remove_dir(dir);
+        if undo_path_allowed(Path::new(dir), &home, &crew_home, true) {
+            let _ = std::fs::remove_dir(dir);
+        } else {
+            refused.push(dir.clone());
+        }
     }
     for a in &manifest.agents {
+        if !safe_agent_name(&a.name) || !SETUP_SLUGS.contains(&a.slug.as_str()) {
+            refused.push(format!("agent:{}", a.name));
+            continue;
+        }
         if a.token_issued {
             let _ = conn.execute(
                 "UPDATE agents SET token_hash='revoked' WHERE name=?1",
@@ -1019,14 +1256,17 @@ fn setup_undo(conn: &Connection) -> Result<()> {
         }
         let _ = std::fs::remove_file(token_file(&a.name));
     }
-    let _ = std::fs::remove_file(manifest_path());
+    if refused.is_empty() {
+        let _ = std::fs::remove_file(manifest_path());
+    }
     db::log_event(
         conn,
         "setup_undone",
         None,
         None,
         serde_json::json!({"files": manifest.files.len(), "agents": manifest.agents.len(),
-                            "kept_edited": kept_edited.len(), "unrestored": unrestored}),
+                            "kept_edited": kept_edited.len(), "unrestored": unrestored,
+                            "refused": refused.len()}),
     )?;
     println!(
         "{} setup undone — configs restored from backups, skills setup added removed, setup tokens revoked, diary history kept.",
@@ -1045,6 +1285,15 @@ fn setup_undo(conn: &Connection) -> Result<()> {
         println!(
             "  ⚠ {unrestored} backup file(s) were missing, so those files were left as setup wrote them."
         );
+    }
+    if !refused.is_empty() {
+        println!(
+            "  ⛔ Refused {} manifest path(s) outside known agent-config locations (manifest kept for inspection):",
+            refused.len()
+        );
+        for path in &refused {
+            println!("    {path}");
+        }
     }
     Ok(())
 }
@@ -1965,6 +2214,89 @@ mod tests {
             "{\"env\": \"oops\"}"
         );
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn undo_paths_constrained_to_known_agent_config_locations() {
+        let home = Path::new("/home/example");
+        let crew = Path::new("/home/example/.crewdiary");
+        for ok in [
+            "/home/example/.claude/settings.json",
+            "/home/example/.claude/skills/scarbook/SKILL.md",
+            "/home/example/.config/opencode/plugin/crewdiary.ts",
+            "/home/example/.agents/skills/x/SKILL.md",
+            "/home/example/.crewdiary/tokens/claude-code",
+        ] {
+            assert!(undo_path_allowed(Path::new(ok), home, crew, false), "{ok}");
+        }
+        for bad in [
+            "/etc/passwd",
+            "/home/example/.ssh/id_rsa",
+            "/home/example/Documents/notes.txt",
+            "/home/example/.claude/../../.ssh/id_rsa",
+            "/home/example/.crewdiary/crewdiary.db",
+            "relative/settings.json",
+            "/home/example/.claude", // root itself is not a file target
+        ] {
+            assert!(
+                !undo_path_allowed(Path::new(bad), home, crew, false),
+                "{bad}"
+            );
+        }
+        // Dirs setup created may be the roots / .config themselves.
+        assert!(undo_path_allowed(
+            Path::new("/home/example/.claude"),
+            home,
+            crew,
+            true
+        ));
+        assert!(undo_path_allowed(
+            Path::new("/home/example/.config"),
+            home,
+            crew,
+            true
+        ));
+        assert!(!undo_path_allowed(Path::new("/etc"), home, crew, true));
+        // A created root dir that exists on disk is removable.
+        let tmp = temp_home("undo-root");
+        std::fs::create_dir_all(tmp.join(".agents/skills")).unwrap();
+        assert!(undo_path_allowed(
+            &tmp.join(".agents"),
+            &tmp,
+            &tmp.join(".crewdiary"),
+            true
+        ));
+        assert!(undo_path_allowed(
+            &tmp.join(".agents/skills"),
+            &tmp,
+            &tmp.join(".crewdiary"),
+            true
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(safe_agent_name("claude-code"));
+        assert!(!safe_agent_name("../../etc/passwd"));
+        assert!(!safe_agent_name("a/b"));
+        assert!(!safe_agent_name(".."));
+    }
+
+    #[test]
+    fn redact_secrets_strips_credentials_keeps_shape() {
+        let out = redact_secrets(
+            "API_KEY=supersecretvalue curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz' https://user:pass123@example.com/x sk-1234567890abcdefghij",
+        );
+        for secret in [
+            "supersecretvalue",
+            "abcdefghijklmnopqrstuvwxyz",
+            "pass123",
+            "sk-1234567890abcdefghij",
+        ] {
+            assert!(!out.contains(secret), "{out}");
+        }
+        assert!(out.contains("API_KEY=[redacted]"), "{out}");
+        assert_eq!(
+            redact_secrets("tests pass, token count 5000"),
+            "tests pass, token count 5000"
+        );
     }
 
     #[test]

@@ -31,16 +31,112 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
 use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub fn pair(conn: &Connection, label: &str, allow_decide: bool) -> Result<()> {
-    // 6-digit code from OS entropy.
+/// Paired-phone cookie lifetime: 30 days, then re-pair. (Was 1 year:
+/// a sniffed LAN token stayed decide-capable far too long.)
+pub(crate) const DEVICE_COOKIE_MAX_AGE_SECS: u32 = 30 * 24 * 60 * 60;
+
+/// Loud trusted-network warning for LAN mode. LAN is cleartext HTTP:
+/// anyone who can capture Wi-Fi traffic can read the pairing code and
+/// the device token. Shown in `mobile pair` output, `mobile serve
+/// --lan` output, and on the pairing page itself.
+pub(crate) const LAN_WARNING: &str = "TRUSTED NETWORK ONLY: LAN mode is cleartext HTTP (no TLS). \
+Anyone on this Wi-Fi who captures traffic can read the pairing code and phone token \
+and act as your paired phone for up to 30 days. Use --lan only on Wi-Fi you trust; \
+on untrusted Wi-Fi use Tailscale or another VPN instead.";
+
+/// Uniform 0..=999999 from hex entropy (the hex payload of
+/// `db::new_token`, which is OS CSPRNG bytes on Unix). Rejection
+/// sampling over 32-bit chunks: values at or above the largest
+/// multiple of 1,000,000 below 2^32 are discarded, so every code is
+/// equally likely — unlike filtering decimal digits out of hex,
+/// which biases the distribution. Returns None if every chunk is
+/// rejected (caller draws fresh entropy).
+fn uniform_pairing_code(hex: &str) -> Option<u32> {
+    const LIMIT: u32 = (u32::MAX / 1_000_000) * 1_000_000; // 4,294,000,000
+    let bytes = hex.as_bytes();
+    for chunk in bytes.chunks(8).filter(|c| c.len() == 8) {
+        if let Ok(text) = std::str::from_utf8(chunk) {
+            if let Ok(v) = u32::from_str_radix(text, 16) {
+                if v < LIMIT {
+                    return Some(v % 1_000_000);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn new_pairing_code() -> String {
+    // Each token carries 24 CSPRNG bytes (6 chunks); rejection of all
+    // six is vanishingly unlikely, but loop rather than fall back to
+    // a biased code. Note: on Windows `db::new_token` currently has
+    // no OS-entropy path (audit C3, fixed in db.rs separately); the
+    // uniformity here holds for whatever entropy the token carries.
+    for _ in 0..16 {
+        let raw = db::new_token("pair");
+        let hex = raw.split('_').nth(1).unwrap_or("");
+        if let Some(code) = uniform_pairing_code(hex) {
+            return format!("{code:06}");
+        }
+    }
+    // Unreachable in practice; never emit a predictable constant.
     let raw = db::new_token("pair");
-    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
-    let code = format!(
+    let hex = raw.split('_').nth(1).unwrap_or("0");
+    format!(
         "{:06}",
-        digits[..6.min(digits.len())].parse::<u32>().unwrap_or(0) % 1_000_000
-    );
+        u64::from_str_radix(&hex[..hex.len().min(12)], 16).unwrap_or(0) % 1_000_000
+    )
+}
+
+/// Read one HTTP request until headers + Content-Length body are
+/// complete (a single read truncates slow/large bodies). Caps:
+/// 16 KB headers, 64 KB body. Returns None when a cap is exceeded.
+fn read_request(stream: &mut std::net::TcpStream) -> Option<String> {
+    const MAX_HEADER: usize = 16 * 1024;
+    const MAX_BODY: usize = 64 * 1024;
+    let mut raw: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&raw[..pos]);
+            let len: usize = head
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        v.trim().parse().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            if len > MAX_BODY {
+                return None;
+            }
+            if raw.len() >= pos + 4 + len {
+                raw.truncate(pos + 4 + len);
+                return Some(String::from_utf8_lossy(&raw).into_owned());
+            }
+        } else if raw.len() > MAX_HEADER {
+            return None;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => return Some(String::from_utf8_lossy(&raw).into_owned()),
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Err(_) => return Some(String::from_utf8_lossy(&raw).into_owned()),
+        }
+        if raw.len() > MAX_HEADER + MAX_BODY {
+            return None;
+        }
+    }
+}
+
+pub fn pair(conn: &Connection, label: &str, allow_decide: bool) -> Result<()> {
+    // 6-digit code, uniform over 0..=999999 (rejection sampling).
+    let code = new_pairing_code();
     let expires = db::now_local() + chrono::Duration::minutes(5);
     conn.execute(
         "INSERT INTO pairing_codes(code_hash,label,can_decide,scope,expires_at,created_at)
@@ -96,6 +192,7 @@ pub fn pair(conn: &Connection, label: &str, allow_decide: bool) -> Result<()> {
     println!(
         "  Private by design: phone talks straight to this computer, nothing goes to a cloud."
     );
+    println!("  \u{26a0} {LAN_WARNING}");
     Ok(())
 }
 
@@ -159,7 +256,7 @@ pub fn revoke(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-pub(crate) struct Device {
+pub struct Device {
     id: i64,
     can_decide: bool,
 }
@@ -311,7 +408,8 @@ fn pair_page(msg: &str) -> String {
 <div class="card"><p>{}</p><form method="POST" action="/pair">
 <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
 <p><button type="submit">Pair phone</button></p></form>
-<p class="mut">Code from: <b>crewdiary mobile pair</b> on your computer (5 minutes, single use).</p></div>"##,
+<p class="mut">Code from: <b>crewdiary mobile pair</b> on your computer (5 minutes, single use).</p></div>
+<div class="card confirm-card"><p><b>⚠ Trusted network only.</b> This page is cleartext HTTP (no TLS): anyone on this Wi-Fi who captures traffic can read the pairing code and phone token and act as your paired phone for up to 30 days. Pair only on Wi-Fi you trust; on untrusted Wi-Fi use Tailscale or another VPN instead.</p></div>"##,
         esc(msg)
     ))
 }
@@ -866,6 +964,7 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
         .with_context(|| format!("binding {bind}:{} (port busy?)", opts.port))?;
     if opts.lan {
         println!("⚠ LAN mode: anyone on your Wi-Fi can reach the pairing page.");
+        println!("  ⚠ {LAN_WARNING}");
         println!("  They still need the 6-digit code. Pair, then Ctrl-C and restart without --lan for daily use on this machine.");
         println!("  Phone URL: http://<this-computer-LAN-IP>:{}/", opts.port);
     } else {
@@ -877,265 +976,17 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
     println!("Pair first:  crewdiary mobile pair");
     listener.set_nonblocking(true)?;
     // Pairing brute-force guard: max 5 attempts / minute / source.
-    let mut attempts: HashMap<String, Vec<Instant>> = HashMap::new();
+    let attempts: Arc<Mutex<HashMap<String, Vec<Instant>>>> = Arc::new(Mutex::new(HashMap::new()));
     loop {
         match listener.accept() {
-            Ok((mut stream, addr)) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-                let mut buf = vec![0u8; 16384];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                let mut parts = req.split_whitespace();
-                let method = parts.next().unwrap_or("GET").to_string();
-                let raw_path = parts.next().unwrap_or("/").to_string();
-                let path = raw_path.split('?').next().unwrap_or("/").to_string();
-                let query = raw_path.split('?').nth(1).unwrap_or("").to_string();
-                let body = req
-                    .split_once("\r\n\r\n")
-                    .map(|(_, b)| b.to_string())
-                    .unwrap_or_default();
-                let conn = match db::open_db() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        respond(
-                            &mut stream,
-                            "500 Internal Server Error",
-                            "text/plain",
-                            &format!("{e:#}"),
-                            None,
-                        );
-                        continue;
-                    }
-                };
-                let token = cookie_token(&req).or_else(|| {
-                    header(&req, "authorization")
-                        .and_then(|a| a.strip_prefix("Bearer ").map(|s| s.trim().to_string()))
-                });
-                let device = token.as_deref().and_then(|t| device_for_token(&conn, t));
-
-                match (method.as_str(), path.as_str()) {
-                    ("GET", "/manifest.json") => {
-                        respond(&mut stream, "200 OK", "application/json", MANIFEST, None)
-                    }
-                    ("GET", "/icon.svg") => {
-                        respond(&mut stream, "200 OK", "image/svg+xml", ICON, None)
-                    }
-                    ("GET", "/sw.js") => {
-                        respond(&mut stream, "200 OK", "text/javascript", SW, None)
-                    }
-                    ("GET", "/") => match &device {
-                        Some(d) => match brief_page_result(
-                            &conn,
-                            d,
-                            match (
-                                form_field(&query, "decided"),
-                                form_field(&query, "id").and_then(|v| v.parse::<i64>().ok()),
-                            ) {
-                                (Some(st), Some(id)) if st == "approved" || st == "rejected" => {
-                                    Some((
-                                        if st == "approved" {
-                                            "approved"
-                                        } else {
-                                            "rejected"
-                                        },
-                                        id,
-                                    ))
-                                }
-                                _ => None,
-                            },
-                        ) {
-                            Ok(html) => respond(
-                                &mut stream,
-                                "200 OK",
-                                "text/html; charset=utf-8",
-                                &html,
-                                None,
-                            ),
-                            Err(e) => respond(
-                                &mut stream,
-                                "500 Internal Server Error",
-                                "text/plain",
-                                &format!("{e:#}"),
-                                None,
-                            ),
-                        },
-                        None => respond(
-                            &mut stream,
-                            "200 OK",
-                            "text/html; charset=utf-8",
-                            &pair_page("Enter the pairing code:"),
-                            None,
-                        ),
-                    },
-                    ("POST", "/pair") => {
-                        let src = addr.ip().to_string();
-                        let now = Instant::now();
-                        let list = attempts.entry(src).or_default();
-                        list.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
-                        if list.len() >= 5 {
-                            respond(
-                                &mut stream,
-                                "429 Too Many Requests",
-                                "text/html; charset=utf-8",
-                                &pair_page("Too many attempts — wait a minute."),
-                                None,
-                            );
-                        } else {
-                            list.push(now);
-                            let code = form_field(&body, "code").unwrap_or_default();
-                            match redeem_code(&conn, &code) {
-                                Ok(token) => {
-                                    let cookie = format!(
-                                        "cd_device={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
-                                    );
-                                    respond(
-                                        &mut stream,
-                                        "303 See Other",
-                                        "text/plain",
-                                        "paired",
-                                        Some(&cookie),
-                                    );
-                                }
-                                Err(e) => respond(
-                                    &mut stream,
-                                    "401 Unauthorized",
-                                    "text/html; charset=utf-8",
-                                    &pair_page(&format!("{e:#}")),
-                                    None,
-                                ),
-                            }
-                        }
-                    }
-                    ("GET", "/api/brief.json") => match &device {
-                        Some(_) => match brief::build(&conn) {
-                            Ok(b) => respond(
-                                &mut stream,
-                                "200 OK",
-                                "application/json",
-                                &serde_json::to_string(&b).unwrap_or_else(|_| "{}".into()),
-                                None,
-                            ),
-                            Err(e) => respond(
-                                &mut stream,
-                                "500 Internal Server Error",
-                                "text/plain",
-                                &format!("{e:#}"),
-                                None,
-                            ),
-                        },
-                        None => respond(
-                            &mut stream,
-                            "401 Unauthorized",
-                            "text/plain",
-                            "pair this phone first",
-                            None,
-                        ),
-                    },
-                    ("GET", "/api/notify.json") => match &device {
-                        Some(_) => match notify_payload(&conn) {
-                            Ok(v) => respond(
-                                &mut stream,
-                                "200 OK",
-                                "application/json",
-                                &v.to_string(),
-                                None,
-                            ),
-                            Err(e) => respond(
-                                &mut stream,
-                                "500 Internal Server Error",
-                                "text/plain",
-                                &format!("{e:#}"),
-                                None,
-                            ),
-                        },
-                        None => respond(
-                            &mut stream,
-                            "401 Unauthorized",
-                            "text/plain",
-                            "pair this phone first",
-                            None,
-                        ),
-                    },
-                    ("POST", "/api/settings") => match &device {
-                        Some(_) => match save_alert_settings(&conn, &body) {
-                            Ok(()) => respond_loc(&mut stream, "/"),
-                            Err(e) => respond(
-                                &mut stream,
-                                "400 Bad Request",
-                                "text/plain",
-                                &format!("{e:#}"),
-                                None,
-                            ),
-                        },
-                        None => respond(
-                            &mut stream,
-                            "401 Unauthorized",
-                            "text/plain",
-                            "pair this phone first",
-                            None,
-                        ),
-                    },
-                    ("POST", "/api/decide") => match &device {
-                        Some(d) => {
-                            let id: i64 = form_field(&body, "id")
-                                .and_then(|v| v.parse().ok())
-                                .unwrap_or(0);
-                            let action = form_field(&body, "action").unwrap_or_default();
-                            let note = form_field(&body, "note");
-                            let confirmed = form_field(&body, "confirm").as_deref() == Some("1");
-                            match decide_from_phone(
-                                &conn,
-                                d,
-                                id,
-                                &action,
-                                note.as_deref(),
-                                confirmed,
-                            ) {
-                                Ok(status) => {
-                                    respond_loc(&mut stream, &format!("/?decided={status}&id={id}"))
-                                }
-                                Err(e) => {
-                                    let msg = format!("{e:#}");
-                                    if msg.starts_with("confirm-required") {
-                                        // Asymmetric friction, step 2.
-                                        let html = confirm_page(&conn, id, note.as_deref());
-                                        respond(
-                                            &mut stream,
-                                            "200 OK",
-                                            "text/html; charset=utf-8",
-                                            &html,
-                                            None,
-                                        );
-                                    } else {
-                                        let code = if msg.contains("report-only") {
-                                            "403 Forbidden"
-                                        } else if msg.contains("already decided") {
-                                            "409 Conflict"
-                                        } else {
-                                            "400 Bad Request"
-                                        };
-                                        respond(&mut stream, code, "text/plain", &msg, None);
-                                    }
-                                }
-                            }
-                        }
-                        None => respond(
-                            &mut stream,
-                            "401 Unauthorized",
-                            "text/plain",
-                            "pair this phone first",
-                            None,
-                        ),
-                    },
-                    _ => respond(
-                        &mut stream,
-                        "404 Not Found",
-                        "text/plain",
-                        "not found",
-                        None,
-                    ),
-                }
+            Ok((stream, addr)) => {
+                // Thread per connection: one slow phone cannot stall
+                // verdicts for everyone else. Each thread opens its
+                // own DB connection (WAL + busy timeout).
+                let attempts = Arc::clone(&attempts);
+                let handle = std::thread::spawn(move || handle_connection(stream, addr, attempts));
                 if opts.once {
+                    let _ = handle.join();
                     return Ok(());
                 }
             }
@@ -1149,6 +1000,267 @@ pub fn serve(opts: MobileOpts) -> Result<()> {
             }
             Err(e) => return Err(e.into()),
         }
+    }
+}
+
+fn handle_connection(
+    mut stream: std::net::TcpStream,
+    addr: std::net::SocketAddr,
+    attempts: Arc<Mutex<HashMap<String, Vec<Instant>>>>,
+) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let Some(req) = read_request(&mut stream) else {
+        respond(
+            &mut stream,
+            "413 Payload Too Large",
+            "text/plain",
+            "request too large",
+            None,
+        );
+        return;
+    };
+    let mut parts = req.split_whitespace();
+    let method = parts.next().unwrap_or("GET").to_string();
+    let raw_path = parts.next().unwrap_or("/").to_string();
+    let path = raw_path.split('?').next().unwrap_or("/").to_string();
+    let query = raw_path.split('?').nth(1).unwrap_or("").to_string();
+    let body = req
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_string())
+        .unwrap_or_default();
+    let conn = match db::open_db() {
+        Ok(c) => c,
+        Err(e) => {
+            respond(
+                &mut stream,
+                "500 Internal Server Error",
+                "text/plain",
+                &format!("{e:#}"),
+                None,
+            );
+            return;
+        }
+    };
+    let token = cookie_token(&req).or_else(|| {
+        header(&req, "authorization")
+            .and_then(|a| a.strip_prefix("Bearer ").map(|s| s.trim().to_string()))
+    });
+    let device = token.as_deref().and_then(|t| device_for_token(&conn, t));
+
+    match (method.as_str(), path.as_str()) {
+        ("GET", "/manifest.json") => {
+            respond(&mut stream, "200 OK", "application/json", MANIFEST, None)
+        }
+        ("GET", "/icon.svg") => respond(&mut stream, "200 OK", "image/svg+xml", ICON, None),
+        ("GET", "/sw.js") => respond(&mut stream, "200 OK", "text/javascript", SW, None),
+        ("GET", "/") => match &device {
+            Some(d) => match brief_page_result(
+                &conn,
+                d,
+                match (
+                    form_field(&query, "decided"),
+                    form_field(&query, "id").and_then(|v| v.parse::<i64>().ok()),
+                ) {
+                    (Some(st), Some(id)) if st == "approved" || st == "rejected" => Some((
+                        if st == "approved" {
+                            "approved"
+                        } else {
+                            "rejected"
+                        },
+                        id,
+                    )),
+                    _ => None,
+                },
+            ) {
+                Ok(html) => respond(
+                    &mut stream,
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    &html,
+                    None,
+                ),
+                Err(e) => respond(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "text/plain",
+                    &format!("{e:#}"),
+                    None,
+                ),
+            },
+            None => respond(
+                &mut stream,
+                "200 OK",
+                "text/html; charset=utf-8",
+                &pair_page("Enter the pairing code:"),
+                None,
+            ),
+        },
+        ("POST", "/pair") => {
+            let src = addr.ip().to_string();
+            let now = Instant::now();
+            let allowed = {
+                let mut map = attempts.lock().unwrap_or_else(|e| e.into_inner());
+                let list = map.entry(src).or_default();
+                list.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+                if list.len() >= 5 {
+                    false
+                } else {
+                    list.push(now);
+                    true
+                }
+            };
+            if !allowed {
+                respond(
+                    &mut stream,
+                    "429 Too Many Requests",
+                    "text/html; charset=utf-8",
+                    &pair_page("Too many attempts — wait a minute."),
+                    None,
+                );
+            } else {
+                let code = form_field(&body, "code").unwrap_or_default();
+                match redeem_code(&conn, &code) {
+                    Ok(token) => {
+                        let cookie = format!(
+                        "cd_device={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={DEVICE_COOKIE_MAX_AGE_SECS}"
+                    );
+                        respond(
+                            &mut stream,
+                            "303 See Other",
+                            "text/plain",
+                            "paired",
+                            Some(&cookie),
+                        );
+                    }
+                    Err(e) => respond(
+                        &mut stream,
+                        "401 Unauthorized",
+                        "text/html; charset=utf-8",
+                        &pair_page(&format!("{e:#}")),
+                        None,
+                    ),
+                }
+            }
+        }
+        ("GET", "/api/brief.json") => match &device {
+            Some(_) => match brief::build(&conn) {
+                Ok(b) => respond(
+                    &mut stream,
+                    "200 OK",
+                    "application/json",
+                    &serde_json::to_string(&b).unwrap_or_else(|_| "{}".into()),
+                    None,
+                ),
+                Err(e) => respond(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "text/plain",
+                    &format!("{e:#}"),
+                    None,
+                ),
+            },
+            None => respond(
+                &mut stream,
+                "401 Unauthorized",
+                "text/plain",
+                "pair this phone first",
+                None,
+            ),
+        },
+        ("GET", "/api/notify.json") => match &device {
+            Some(_) => match notify_payload(&conn) {
+                Ok(v) => respond(
+                    &mut stream,
+                    "200 OK",
+                    "application/json",
+                    &v.to_string(),
+                    None,
+                ),
+                Err(e) => respond(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "text/plain",
+                    &format!("{e:#}"),
+                    None,
+                ),
+            },
+            None => respond(
+                &mut stream,
+                "401 Unauthorized",
+                "text/plain",
+                "pair this phone first",
+                None,
+            ),
+        },
+        ("POST", "/api/settings") => match &device {
+            Some(_) => match save_alert_settings(&conn, &body) {
+                Ok(()) => respond_loc(&mut stream, "/"),
+                Err(e) => respond(
+                    &mut stream,
+                    "400 Bad Request",
+                    "text/plain",
+                    &format!("{e:#}"),
+                    None,
+                ),
+            },
+            None => respond(
+                &mut stream,
+                "401 Unauthorized",
+                "text/plain",
+                "pair this phone first",
+                None,
+            ),
+        },
+        ("POST", "/api/decide") => match &device {
+            Some(d) => {
+                let id: i64 = form_field(&body, "id")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let action = form_field(&body, "action").unwrap_or_default();
+                let note = form_field(&body, "note");
+                let confirmed = form_field(&body, "confirm").as_deref() == Some("1");
+                match decide_from_phone(&conn, d, id, &action, note.as_deref(), confirmed) {
+                    Ok(status) => respond_loc(&mut stream, &format!("/?decided={status}&id={id}")),
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        if msg.starts_with("confirm-required") {
+                            // Asymmetric friction, step 2.
+                            let html = confirm_page(&conn, id, note.as_deref());
+                            respond(
+                                &mut stream,
+                                "200 OK",
+                                "text/html; charset=utf-8",
+                                &html,
+                                None,
+                            );
+                        } else {
+                            let code = if msg.contains("report-only") {
+                                "403 Forbidden"
+                            } else if msg.contains("already decided") {
+                                "409 Conflict"
+                            } else {
+                                "400 Bad Request"
+                            };
+                            respond(&mut stream, code, "text/plain", &msg, None);
+                        }
+                    }
+                }
+            }
+            None => respond(
+                &mut stream,
+                "401 Unauthorized",
+                "text/plain",
+                "pair this phone first",
+                None,
+            ),
+        },
+        _ => respond(
+            &mut stream,
+            "404 Not Found",
+            "text/plain",
+            "not found",
+            None,
+        ),
     }
 }
 
@@ -1209,6 +1321,36 @@ mod tests {
         )
         .unwrap();
         conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn pairing_code_is_uniform_rejection_sampled() {
+        // 0x00000000 -> 000000; max accepted value maps below 1e6.
+        assert_eq!(uniform_pairing_code("00000000"), Some(0));
+        assert_eq!(uniform_pairing_code("000f423f"), Some(999_999)); // 999999
+                                                                     // 4,294,000,000 = 0xFFF0_... is at the limit: rejected, next
+                                                                     // chunk is used instead of a biased modulo.
+        let at_limit = format!("{:08x}{:08x}", 4_294_000_000u32, 42u32);
+        assert_eq!(uniform_pairing_code(&at_limit), Some(42));
+        // All chunks rejected -> None (caller redraws).
+        let all_bad = format!("{:08x}", u32::MAX).repeat(6);
+        assert_eq!(uniform_pairing_code(&all_bad), None);
+        assert_eq!(uniform_pairing_code(""), None);
+        let code = new_pairing_code();
+        assert_eq!(code.len(), 6);
+        assert!(code.chars().all(|c| c.is_ascii_digit()));
+    }
+
+    #[test]
+    fn device_cookie_lives_30_days_and_lan_warning_is_loud() {
+        assert_eq!(DEVICE_COOKIE_MAX_AGE_SECS, 2_592_000);
+        for needle in ["cleartext HTTP", "Tailscale", "untrusted Wi-Fi", "30 days"] {
+            assert!(LAN_WARNING.contains(needle), "warning missing {needle}");
+            assert!(
+                pair_page("x").contains(needle),
+                "pair page missing {needle}"
+            );
+        }
     }
 
     #[test]

@@ -100,19 +100,72 @@ pub fn config(conn: &Connection, cmd: Option<String>) -> Result<()> {
     Ok(())
 }
 
-fn run_transcriber(template: &str, file: &Path) -> Result<String> {
-    // Split template on whitespace; {file} substituted as one argv.
-    // No shell, so filenames cannot inject commands.
-    let parts: Vec<String> = template
-        .split_whitespace()
-        .map(|p| {
-            if p == "{file}" {
-                file.to_string_lossy().to_string()
-            } else {
-                p.replace("{file}", &file.to_string_lossy())
+/// Split a transcriber template into argv, honouring single/double
+/// quotes and backslash escapes so program/model paths containing
+/// spaces work (audit L3): `"/opt/my tool/transcribe" {file}`.
+/// No shell is involved, so the audio filename can never inject
+/// commands; `{file}` is substituted inside its token as one argv.
+fn parse_template(template: &str, file: &Path) -> Result<Vec<String>> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut chars = template.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut cur));
+                    in_token = false;
+                }
             }
-        })
-        .collect();
+            '\'' | '"' => {
+                in_token = true;
+                let quote = c;
+                let mut closed = false;
+                while let Some(c) = chars.next() {
+                    if c == quote {
+                        closed = true;
+                        break;
+                    }
+                    // Inside double quotes, \" and \\ are escapes;
+                    // other backslashes (Windows paths) stay literal.
+                    if quote == '"' && c == '\\' {
+                        match chars.peek() {
+                            Some('"') | Some('\\') => {
+                                cur.push(chars.next().expect("peeked"));
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
+                    cur.push(c);
+                }
+                if !closed {
+                    bail!("transcribe command has an unclosed {quote} quote: {template}");
+                }
+            }
+            '\\' => {
+                in_token = true;
+                match chars.next() {
+                    Some(next) => cur.push(next),
+                    None => cur.push('\\'),
+                }
+            }
+            _ => {
+                in_token = true;
+                cur.push(c);
+            }
+        }
+    }
+    if in_token {
+        tokens.push(cur);
+    }
+    let file = file.to_string_lossy();
+    Ok(tokens.iter().map(|t| t.replace("{file}", &file)).collect())
+}
+
+fn run_transcriber(template: &str, file: &Path) -> Result<String> {
+    let parts = parse_template(template, file)?;
     let (prog, args) = parts
         .split_first()
         .ok_or_else(|| anyhow::anyhow!("empty transcribe command"))?;
@@ -272,5 +325,38 @@ pub fn watch(conn: &Connection, folder: &str, once: bool, interval: u64) -> Resu
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_secs(interval.max(2)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_paths_with_spaces_stay_one_argv() {
+        let file = Path::new("/tmp/my notes/note 1.m4a");
+        let parts = parse_template(
+            "\"/opt/my tool/transcribe\" {file} --model '/models/big model.bin'",
+            file,
+        )
+        .unwrap();
+        assert_eq!(
+            parts,
+            vec![
+                "/opt/my tool/transcribe",
+                "/tmp/my notes/note 1.m4a",
+                "--model",
+                "/models/big model.bin"
+            ]
+        );
+        // Escaped spaces and embedded {file} also work.
+        let parts = parse_template(r"my\ tool --input={file}", file).unwrap();
+        assert_eq!(parts, vec!["my tool", "--input=/tmp/my notes/note 1.m4a"]);
+        // Plain templates unchanged; unclosed quote is an error.
+        assert_eq!(
+            parse_template("whisper {file} --fp16 False", file).unwrap(),
+            vec!["whisper", "/tmp/my notes/note 1.m4a", "--fp16", "False"]
+        );
+        assert!(parse_template("\"unclosed {file}", file).is_err());
     }
 }

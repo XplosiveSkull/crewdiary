@@ -10,7 +10,7 @@ use crate::hook;
 use crate::paint;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
-use std::io::{IsTerminal, Read, Write};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 pub struct Tool {
@@ -177,23 +177,7 @@ pub fn detected(t: &Tool) -> bool {
 }
 
 fn new_token() -> String {
-    // 24 random bytes from the OS where available; time+pid fallback.
-    let mut buf = [0u8; 24];
-    let filled = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut buf))
-        .is_ok();
-    if !filled {
-        let seed = format!(
-            "{}-{}-{:?}",
-            std::process::id(),
-            db::ts(db::now_local()),
-            std::time::SystemTime::now()
-        );
-        let h = db::sha256_hex(seed.as_bytes());
-        return format!("cd_{}", &h[..32]);
-    }
-    let hex: String = buf.iter().map(|b| format!("{b:02x}")).collect();
-    format!("cd_{hex}")
+    db::new_token("cd")
 }
 
 pub fn instruction_block(agent: &str) -> String {

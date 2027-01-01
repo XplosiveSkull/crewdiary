@@ -13,6 +13,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use std::collections::HashMap;
 use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const RATE_PER_MIN: usize = 60;
@@ -153,6 +154,84 @@ pub fn status(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Read until headers + Content-Length body are complete, with caps
+/// (16 KB headers, 64 KB body — dispatch enforces the same body cap).
+/// A single read truncates slow/large webhook bodies. None = too big.
+pub(crate) fn read_request(stream: &mut std::net::TcpStream) -> Option<String> {
+    const MAX_HEADER: usize = 16 * 1024;
+    const MAX_BODY: usize = 64 * 1024;
+    let mut raw: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&raw[..pos]);
+            let len: usize = head
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        v.trim().parse().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            if len > MAX_BODY {
+                return None;
+            }
+            if raw.len() >= pos + 4 + len {
+                raw.truncate(pos + 4 + len);
+                return Some(String::from_utf8_lossy(&raw).into_owned());
+            }
+        } else if raw.len() > MAX_HEADER {
+            return None;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => return Some(String::from_utf8_lossy(&raw).into_owned()),
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Err(_) => return Some(String::from_utf8_lossy(&raw).into_owned()),
+        }
+        if raw.len() > MAX_HEADER + MAX_BODY {
+            return None;
+        }
+    }
+}
+
+fn handle_connection(mut stream: std::net::TcpStream, limiter: Arc<Mutex<RateLimiter>>) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let Some(req) = read_request(&mut stream) else {
+        let body = "request too large (64KB max)";
+        let _ = write!(
+            stream,
+            "HTTP/1.1 413 Payload Too Large\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        return;
+    };
+    let (status, body) = match db::open_db().and_then(|conn| {
+        let mut limiter = limiter.lock().unwrap_or_else(|e| e.into_inner());
+        dispatch(&conn, &req, &mut limiter)
+    }) {
+        Ok(msg) => ("200 OK", msg),
+        Err(e) => {
+            let msg = format!("{e:#}");
+            let status = if msg.contains("rate limit") {
+                "429 Too Many Requests"
+            } else if msg.contains("token") {
+                "401 Unauthorized"
+            } else {
+                "400 Bad Request"
+            };
+            (status, msg)
+        }
+    };
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
 pub fn serve(port: u16, once: bool) -> Result<()> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", port))
         .with_context(|| format!("binding 127.0.0.1:{port} (port busy?)"))?;
@@ -166,35 +245,16 @@ pub fn serve(port: u16, once: bool) -> Result<()> {
         "Token required per agent · {RATE_PER_MIN}/min rate limit · audit-logged · Ctrl-C to stop"
     );
     listener.set_nonblocking(true)?;
-    let mut limiter = RateLimiter::default();
+    let limiter = Arc::new(Mutex::new(RateLimiter::default()));
     loop {
         match listener.accept() {
-            Ok((mut stream, _)) => {
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-                let mut buf = vec![0u8; 65536];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                let (status, body) =
-                    match db::open_db().and_then(|conn| dispatch(&conn, &req, &mut limiter)) {
-                        Ok(msg) => ("200 OK", msg),
-                        Err(e) => {
-                            let msg = format!("{e:#}");
-                            let status = if msg.contains("rate limit") {
-                                "429 Too Many Requests"
-                            } else if msg.contains("token") {
-                                "401 Unauthorized"
-                            } else {
-                                "400 Bad Request"
-                            };
-                            (status, msg)
-                        }
-                    };
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
+            Ok((stream, _)) => {
+                // Thread per connection: a slow relayed client must
+                // not stall other agents' webhook calls.
+                let limiter = Arc::clone(&limiter);
+                let handle = std::thread::spawn(move || handle_connection(stream, limiter));
                 if once {
+                    let _ = handle.join();
                     return Ok(());
                 }
             }

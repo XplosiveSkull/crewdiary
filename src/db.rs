@@ -53,12 +53,32 @@ pub fn open_db() -> Result<Connection> {
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("database locked")))
 }
 
+/// Diary files are private: on Unix the home/journal/tokens dirs are
+/// 0700 and the DB (plus WAL/SHM sidecars) 0600, so other local users
+/// on a shared machine cannot read verdicts, budgets or token hashes.
+/// Best-effort: a filesystem that refuses chmod must not brick the app.
+/// Windows ACLs are left to the user profile's defaults.
+#[cfg(unix)]
+fn restrict(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+}
+#[cfg(not(unix))]
+fn restrict(_path: &std::path::Path, _mode: u32) {}
+
 fn open_db_once() -> Result<Connection> {
     let home = home_dir();
-    std::fs::create_dir_all(home.join("journal"))
-        .with_context(|| format!("creating {}", home.display()))?;
-    let conn = Connection::open(home.join("crewdiary.db"))
+    for sub in ["journal", "tokens"] {
+        std::fs::create_dir_all(home.join(sub))
+            .with_context(|| format!("creating {}", home.display()))?;
+    }
+    restrict(&home, 0o700);
+    restrict(&home.join("journal"), 0o700);
+    restrict(&home.join("tokens"), 0o700);
+    let db_path = home.join("crewdiary.db");
+    let conn = Connection::open(&db_path)
         .with_context(|| format!("opening database in {}", home.display()))?;
+    restrict(&db_path, 0o600);
     conn.busy_timeout(std::time::Duration::from_secs(30))?;
     conn.execute_batch(
         "
@@ -161,12 +181,22 @@ fn open_db_once() -> Result<Connection> {
         )
     })?;
     migrate(&conn)?;
+    // WAL/SHM sidecars exist by now and carry the same diary content.
+    restrict(&db_path, 0o600);
+    restrict(&home.join("crewdiary.db-wal"), 0o600);
+    restrict(&home.join("crewdiary.db-shm"), 0o600);
     Ok(conn)
 }
 
 /// Append-only ledger write. Events are never updated or deleted.
 /// Each entry is hash-chained to the previous one (see ledger.rs),
 /// so editing history breaks the chain at an exact entry.
+///
+/// Read-prev-hash + insert run inside `BEGIN IMMEDIATE`, so concurrent
+/// writers (hook + app + daemon is the normal case) serialise instead
+/// of both chaining onto the same prev-hash and forking the chain.
+/// If the caller already holds a transaction, the insert joins it and
+/// inherits its atomicity.
 pub fn log_event(
     conn: &Connection,
     kind: &str,
@@ -176,30 +206,48 @@ pub fn log_event(
 ) -> Result<()> {
     let now = ts(now_local());
     let payload_json = payload.to_string();
-    let prev_hash: String = conn
-        .query_row(
-            "SELECT entry_hash FROM events ORDER BY id DESC LIMIT 1",
-            [],
-            |r| r.get::<_, Option<String>>(0),
-        )
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| crate::ledger::GENESIS.to_string());
-    let entry_hash =
-        crate::ledger::entry_hash(&prev_hash, &now, kind, agent_id, project, &payload_json);
-    conn.execute(
-        "INSERT INTO events(ts, kind, agent_id, project, payload_json, prev_hash, entry_hash)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
-        params![
-            now,
-            kind,
-            agent_id,
-            project,
-            payload_json,
-            prev_hash,
-            entry_hash
-        ],
-    )?;
+    let own_tx = conn.is_autocommit();
+    if own_tx {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+    }
+    let result = (|| -> Result<()> {
+        let prev_hash: String = conn
+            .query_row(
+                "SELECT entry_hash FROM events ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| crate::ledger::GENESIS.to_string());
+        let entry_hash =
+            crate::ledger::entry_hash(&prev_hash, &now, kind, agent_id, project, &payload_json);
+        conn.execute(
+            "INSERT INTO events(ts, kind, agent_id, project, payload_json, prev_hash, entry_hash)
+             VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                now,
+                kind,
+                agent_id,
+                project,
+                payload_json,
+                prev_hash,
+                entry_hash
+            ],
+        )?;
+        Ok(())
+    })();
+    if own_tx {
+        match result {
+            Ok(()) => conn.execute_batch("COMMIT")?,
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(e);
+            }
+        }
+    } else {
+        result?;
+    }
     Ok(())
 }
 
@@ -399,6 +447,16 @@ fn migrate(conn: &Connection) -> Result<()> {
            WHERE id = NEW.id;
          END;",
     )?;
+    // Proof receipts record where they ran and whether the command was
+    // pinned by the frozen criterion or chosen by the agent (self-graded).
+    add_column_if_missing(conn, "proof_receipts", "cwd", "TEXT")?;
+    add_column_if_missing(conn, "proof_receipts", "git_head", "TEXT")?;
+    add_column_if_missing(
+        conn,
+        "proof_receipts",
+        "self_graded",
+        "INTEGER NOT NULL DEFAULT 1",
+    )?;
     backfill_chain(conn)?;
     // Pending asks from before 0.15 get an expiry from creation time.
     conn.execute(
@@ -545,8 +603,12 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// If the agent was connected with a token, the caller must present it
-/// (CREWDIARY_AGENT_TOKEN env for CLI, --token for MCP). Agents added the
-/// old way (no token) keep working — connecting upgrades them.
+/// (CREWDIARY_AGENT_TOKEN env for CLI/hook, token for MCP). The verifier
+/// never reads the token file itself: self-presenting the stored secret
+/// would authenticate anyone who can name the agent. Setup injects the
+/// token into the agent's hook env; a caller with no token fails closed.
+/// Agents added the old way (no token hash) are identification only,
+/// not authentication — connecting them upgrades them to a real token.
 pub fn verify_agent_token(conn: &Connection, agent_id: i64, presented: Option<&str>) -> Result<()> {
     let stored: Option<String> = conn.query_row(
         "SELECT token_hash FROM agents WHERE id=?1",
@@ -554,27 +616,14 @@ pub fn verify_agent_token(conn: &Connection, agent_id: i64, presented: Option<&s
         |r| r.get(0),
     )?;
     if let Some(hash) = stored {
-        // Setup writes the token to ~/.crewdiary/tokens/<agent> (0600)
-        // so hooks work without shell env surgery; env still wins.
-        let from_file = if presented.is_none() {
-            let name: Option<String> = conn
-                .query_row(
-                    "SELECT name FROM agents WHERE id=?1",
-                    params![agent_id],
-                    |r| r.get(0),
-                )
-                .ok();
-            name.and_then(|n| std::fs::read_to_string(home_dir().join("tokens").join(n)).ok())
-        } else {
-            None
-        };
-        let presented = presented.map(|s| s.to_string()).or(from_file);
         let ok = presented
-            .map(|t| sha256_hex(t.trim().as_bytes()) == hash)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| hash_eq(&sha256_hex(t.as_bytes()), &hash))
             .unwrap_or(false);
         if !ok {
             anyhow::bail!(
-                "this agent is connected with a token — set CREWDIARY_AGENT_TOKEN (see `crewdiary connect`)"
+                "this agent is connected with a token — present it via CREWDIARY_AGENT_TOKEN (see `crewdiary connect`)"
             );
         }
     }
@@ -599,35 +648,134 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-/// Random token from OS entropy (time+pid hash fallback). Prefix keeps
+/// Fill `buf` from the OS CSPRNG (getrandom: BCryptGenRandom on
+/// Windows, getrandom(2)/arc4random on Unix). Fail closed: without OS
+/// entropy we refuse to mint secrets — a time+pid fallback is
+/// brute-forceable, so there is deliberately no fallback at all.
+fn fill_random(buf: &mut [u8]) {
+    getrandom::fill(buf).expect(
+        "OS CSPRNG unavailable — refusing to mint a predictable token. \
+         Check the operating system's entropy source and retry.",
+    );
+}
+
+/// Random token from the OS CSPRNG on every platform. Prefix keeps
 /// tokens recognisable in logs without revealing anything.
+/// Panics (fail closed) if the OS cannot supply entropy.
 pub fn new_token(prefix: &str) -> String {
-    use std::io::Read;
     let mut buf = [0u8; 24];
-    let filled = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut buf))
-        .is_ok();
-    if !filled {
-        let seed = format!(
-            "{}-{}-{:?}",
-            std::process::id(),
-            ts(now_local()),
-            std::time::SystemTime::now()
-        );
-        let h = sha256_hex(seed.as_bytes());
-        return format!("{prefix}_{}", &h[..40]);
-    }
+    fill_random(&mut buf);
     let hex: String = buf.iter().map(|b| format!("{b:02x}")).collect();
     format!("{prefix}_{hex}")
 }
 
-/// Constant-time-ish comparison for token hashes.
-pub fn hash_eq(a: &str, b: &str) -> bool {
-    if a.len() != b.len() {
-        return false;
+/// Uniform 6-digit pairing code ("000000".."999999") from the OS
+/// CSPRNG, rejection-sampled so every code is equally likely
+/// (deriving digits from a hex token biases the distribution).
+/// Mobile pairing should call this instead of deriving digits from
+/// a hex token.
+#[allow(dead_code)] // caller is mobile.rs pairing (adopt there)
+pub fn new_pairing_code() -> String {
+    // Largest multiple of 1_000_000 that fits in u32; values at or
+    // above it are resampled to keep the distribution uniform.
+    const LIMIT: u32 = u32::MAX - (u32::MAX % 1_000_000);
+    loop {
+        let mut buf = [0u8; 4];
+        fill_random(&mut buf);
+        let n = u32::from_le_bytes(buf);
+        if n < LIMIT {
+            return format!("{:06}", n % 1_000_000);
+        }
     }
-    a.bytes()
-        .zip(b.bytes())
-        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-        == 0
+}
+
+/// Constant-time comparison for token hashes. No early return on
+/// length mismatch: the loop always runs over the longer input and
+/// the length difference is folded into the accumulator.
+pub fn hash_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut acc = (a.len() ^ b.len()) as u32;
+    for i in 0..a.len().max(b.len()) {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        acc |= (x ^ y) as u32;
+    }
+    acc == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_nist_test_vectors() {
+        // FIPS 180-4 / NIST CAVP example vectors.
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        assert_eq!(
+            sha256_hex(&vec![b'a'; 1_000_000]),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+        );
+    }
+
+    #[test]
+    fn hash_eq_matches_only_identical() {
+        assert!(hash_eq("abc", "abc"));
+        assert!(hash_eq("", ""));
+        assert!(!hash_eq("abc", "abd"));
+        assert!(!hash_eq("abc", "ab"));
+        assert!(!hash_eq("ab", "abc"));
+        assert!(!hash_eq("", "a"));
+    }
+
+    #[test]
+    fn tokens_are_unique_and_prefixed() {
+        let a = new_token("cd");
+        let b = new_token("cd");
+        assert_ne!(a, b);
+        assert!(a.starts_with("cd_") && a.len() == 3 + 48);
+    }
+
+    #[test]
+    fn pairing_codes_are_six_digits() {
+        for _ in 0..200 {
+            let code = new_pairing_code();
+            assert_eq!(code.len(), 6, "{code}");
+            assert!(code.bytes().all(|b| b.is_ascii_digit()), "{code}");
+        }
+    }
+
+    #[test]
+    fn verify_agent_token_requires_presented_token() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE agents(id INTEGER PRIMARY KEY, name TEXT, token_hash TEXT);
+             INSERT INTO agents VALUES (1,'connected',NULL),(2,'legacy',NULL);",
+        )
+        .unwrap();
+        let token = new_token("cd");
+        conn.execute(
+            "UPDATE agents SET token_hash=?1 WHERE id=1",
+            params![sha256_hex(token.as_bytes())],
+        )
+        .unwrap();
+        // Presented correctly: ok. Absent, empty, or wrong: fail closed.
+        // (The verifier must not read ~/.crewdiary/tokens/<agent> itself.)
+        assert!(verify_agent_token(&conn, 1, Some(&token)).is_ok());
+        assert!(verify_agent_token(&conn, 1, None).is_err());
+        assert!(verify_agent_token(&conn, 1, Some("")).is_err());
+        assert!(verify_agent_token(&conn, 1, Some("cd_wrong")).is_err());
+        // Tokenless legacy agents remain identification-only.
+        assert!(verify_agent_token(&conn, 2, None).is_ok());
+    }
 }

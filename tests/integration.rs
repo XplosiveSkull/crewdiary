@@ -1292,11 +1292,14 @@ fn app_desktop_api_decide_undo_connect_and_token_guard() {
     assert!(req("GET", "/api/state", "", None).contains("403"));
     let state = req("GET", "/api/state", "", Some(&token));
     assert!(state.contains("waiting"), "{state}");
-    let page = req("GET", &format!("/?t={token}"), "", None);
+    // Token in URL: 303 strips it, sets HttpOnly cookie (audit M1).
+    let redir = req("GET", &format!("/?t={token}"), "", None);
     assert!(
-        page.contains("rail") && page.contains("Paper Ledger"),
-        "desktop page token={token} page={page}"
+        redir.contains("303") && redir.contains("Set-Cookie:") && redir.contains("HttpOnly"),
+        "token redirect: {redir}"
     );
+    let page = req("GET", "/", "", Some(&token));
+    assert!(page.contains("rail"), "desktop page after redirect");
     // Decide first pending (id from demo seed order: find via inbox json).
     let inbox = ok(&h, &["inbox", "--json"]);
     let v: serde_json::Value = serde_json::from_str(&inbox).unwrap();

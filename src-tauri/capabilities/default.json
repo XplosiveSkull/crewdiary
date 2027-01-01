@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","description":"crewdiary main window: notifications + updater check only; GUI data flows over the token-guarded loopback API","identifier":"default","permissions":["core:default","notification:default","updater:default","autostart:allow-enable","autostart:allow-disable","autostart:allow-is-enabled"],"windows":["main"]}

@@ -421,15 +421,180 @@ pub fn doctor(conn: &Connection) -> Result<()> {
 }
 
 // ---------- Export / import ----------
-const TABLES: &[&str] = &[
-    "agents",
-    "runs",
-    "decisions",
-    "events",
-    "journal",
-    "schedule_items",
-    "jobs",
+/// Allowlisted export/import schema. Column names in an import file
+/// are attacker-shaped input: they are NEVER interpolated into SQL
+/// unless they appear verbatim in this list for that table. Secret
+/// columns (`token_hash` and friends) are deliberately absent, so an
+/// export can never leak credential hashes and an import can never
+/// plant a chosen credential (audit H3). Import is still trusted
+/// input only — it restores history, including past verdicts — so
+/// only import backups you made yourself.
+const EXPORT_SCHEMA: &[(&str, &[&str])] = &[
+    (
+        "agents",
+        &[
+            "id",
+            "name",
+            "autonomy",
+            "daily_budget_tokens",
+            "daily_budget_money",
+            "created_at",
+            "kind",
+            "connected_at",
+            "owner_user_id",
+        ],
+    ),
+    (
+        "runs",
+        &[
+            "id",
+            "agent_id",
+            "project",
+            "title",
+            "started_at",
+            "ended_at",
+            "status",
+            "summary",
+            "tokens",
+            "cost",
+        ],
+    ),
+    (
+        "decisions",
+        &[
+            "id",
+            "agent_id",
+            "run_id",
+            "title",
+            "context",
+            "options_json",
+            "urgency",
+            "status",
+            "answer",
+            "created_at",
+            "decided_at",
+            "decided_by",
+            "expires_at",
+            "criteria_json",
+            "criteria_frozen_at",
+        ],
+    ),
+    (
+        "events",
+        &[
+            "id",
+            "ts",
+            "kind",
+            "agent_id",
+            "project",
+            "payload_json",
+            "prev_hash",
+            "entry_hash",
+        ],
+    ),
+    ("journal", &["date", "status", "path", "updated_at"]),
+    (
+        "schedule_items",
+        &[
+            "id",
+            "kind",
+            "title",
+            "date",
+            "time",
+            "agent_id",
+            "done",
+            "created_at",
+            "source_key",
+            "priority",
+            "assigned_by",
+            "status",
+            "owner_user_id",
+        ],
+    ),
+    (
+        "jobs",
+        &[
+            "id",
+            "agent_id",
+            "title",
+            "cadence",
+            "time",
+            "budget_tokens",
+            "enabled",
+            "last_done_date",
+            "created_at",
+        ],
+    ),
 ];
+
+/// Columns that must never leave or enter via export/import, even if
+/// a future schema change adds one to a table above.
+fn is_secret_column(col: &str) -> bool {
+    let c = col.to_ascii_lowercase();
+    c == "token"
+        || c.starts_with("token_")
+        || c.ends_with("_token")
+        || c.contains("password")
+        || c.contains("secret")
+        || c.ends_with("_hash") && c != "prev_hash" && c != "entry_hash"
+        || c == "code_hash"
+}
+
+fn allowlisted_columns(table: &str) -> Option<&'static [&'static str]> {
+    EXPORT_SCHEMA
+        .iter()
+        .find(|(t, _)| *t == table)
+        .map(|(_, cols)| *cols)
+}
+
+/// Validate an import document against the allowlist before any row
+/// is written. Unknown tables and unknown columns are rejected
+/// outright; secret columns from older exports are dropped (never
+/// imported) so pre-fix backups still restore, minus credentials.
+fn validate_import(v: &serde_json::Value) -> Result<()> {
+    let obj = v.as_object().ok_or_else(|| {
+        anyhow::anyhow!("not a crewdiary export file (top level must be an object)")
+    })?;
+    const META_KEYS: &[&str] = &[
+        "crewdiary_export",
+        "exported_at",
+        "journal_files",
+        "guidance",
+    ];
+    for key in obj.keys() {
+        if !META_KEYS.contains(&key.as_str()) && allowlisted_columns(key).is_none() {
+            bail!("import refused: unknown table '{key}' in export file");
+        }
+    }
+    for (table, cols) in EXPORT_SCHEMA {
+        let Some(rows) = obj.get(*table) else {
+            continue;
+        };
+        let rows = rows
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("import refused: '{table}' must be an array"))?;
+        for row in rows {
+            let row = row.as_object().ok_or_else(|| {
+                anyhow::anyhow!("import refused: every '{table}' row must be an object")
+            })?;
+            if row.is_empty() {
+                bail!("import refused: empty row in '{table}'");
+            }
+            for (col, val) in row {
+                if is_secret_column(col) {
+                    continue; // dropped on import, never stored
+                }
+                if !cols.contains(&col.as_str()) {
+                    bail!("import refused: unknown column '{col}' for table '{table}'");
+                }
+                if val.is_object() || val.is_array() {
+                    bail!("import refused: column '{table}.{col}' must be a scalar value");
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 pub fn export(conn: &Connection, path: &str) -> Result<()> {
     let mut out = serde_json::Map::new();
@@ -438,9 +603,25 @@ pub fn export(conn: &Connection, path: &str) -> Result<()> {
         "exported_at".into(),
         serde_json::json!(db::ts(db::now_local())),
     );
-    for table in TABLES {
-        let mut stmt = conn.prepare(&format!("SELECT * FROM {table}"))?;
-        let cols: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+    for (table, allowed) in EXPORT_SCHEMA {
+        // Only allowlisted, non-secret columns that exist in this DB
+        // (older DBs may predate a column). Never SELECT *.
+        let existing: Vec<String> = {
+            let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+            let names = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            names.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let cols: Vec<&str> = allowed
+            .iter()
+            .copied()
+            .filter(|c| existing.iter().any(|e| e == c) && !is_secret_column(c))
+            .collect();
+        if cols.is_empty() {
+            out.insert(table.to_string(), serde_json::Value::Array(vec![]));
+            continue;
+        }
+        let mut stmt = conn.prepare(&format!("SELECT {} FROM {table}", cols.join(",")))?;
+        let cols: Vec<String> = cols.iter().map(|c| c.to_string()).collect();
         let rows = stmt.query_map([], |r| {
             let mut obj = serde_json::Map::new();
             for (i, c) in cols.iter().enumerate() {
@@ -496,33 +677,44 @@ pub fn import(conn: &Connection, path: &str) -> Result<()> {
     if v["crewdiary_export"].as_i64() != Some(1) {
         bail!("not a crewdiary export file");
     }
+    // Allowlist gate (H3): reject unknown tables/columns before any
+    // write; secret columns are dropped, never imported.
+    validate_import(&v)?;
     let tx = conn.unchecked_transaction()?;
-    for table in TABLES {
-        let Some(rows) = v[table].as_array() else {
+    for (table, allowed) in EXPORT_SCHEMA {
+        let Some(rows) = v[*table].as_array() else {
             continue;
         };
         for row in rows {
-            let Some(obj) = row.as_object() else { continue };
-            let cols: Vec<&String> = obj.keys().collect();
+            let obj = row.as_object().expect("validated above");
+            // Column identifiers come only from the static allowlist,
+            // in allowlist order — never from the file's key order.
+            let cols: Vec<&str> = allowed
+                .iter()
+                .copied()
+                .filter(|c| obj.contains_key(*c) && !is_secret_column(c))
+                .collect();
+            if cols.is_empty() {
+                continue;
+            }
             let placeholders: Vec<String> = (1..=cols.len()).map(|i| format!("?{i}")).collect();
             let sql = format!(
                 "INSERT INTO {table}({}) VALUES ({})",
-                cols.iter()
-                    .map(|c| c.as_str())
-                    .collect::<Vec<_>>()
-                    .join(","),
+                cols.join(","),
                 placeholders.join(",")
             );
             let values: Vec<rusqlite::types::Value> = cols
                 .iter()
                 .map(|c| match &obj[*c] {
                     serde_json::Value::Null => rusqlite::types::Value::Null,
+                    serde_json::Value::Bool(b) => rusqlite::types::Value::Integer(*b as i64),
                     serde_json::Value::Number(n) => n
                         .as_i64()
                         .map(rusqlite::types::Value::Integer)
                         .unwrap_or_else(|| rusqlite::types::Value::Real(n.as_f64().unwrap_or(0.0))),
                     serde_json::Value::String(s) => rusqlite::types::Value::Text(s.clone()),
-                    other => rusqlite::types::Value::Text(other.to_string()),
+                    // validate_import rejects objects/arrays.
+                    _ => rusqlite::types::Value::Null,
                 })
                 .collect();
             tx.execute(&sql, rusqlite::params_from_iter(values))
@@ -552,4 +744,42 @@ pub fn import(conn: &Connection, path: &str) -> Result<()> {
         paint("32", "✓")
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_allowlist_rejects_unknown_table_and_column() {
+        let ok = serde_json::json!({"crewdiary_export":1,
+            "agents":[{"id":1,"name":"a","autonomy":"ask","created_at":"now"}]});
+        assert!(validate_import(&ok).is_ok());
+        // SQL-shaped column name (the H3 injection) is refused.
+        let evil_col = serde_json::json!({"crewdiary_export":1,
+            "agents":[{"id":1,"name) VALUES (1); DROP TABLE agents; --":"x"}]});
+        assert!(validate_import(&evil_col).is_err());
+        let evil_table = serde_json::json!({"crewdiary_export":1,
+            "users":[{"id":1,"name":"boss","role":"boss"}]});
+        assert!(validate_import(&evil_table).is_err());
+        let nested = serde_json::json!({"crewdiary_export":1,
+            "agents":[{"id":1,"name":{"x":1}}]});
+        assert!(validate_import(&nested).is_err());
+    }
+
+    #[test]
+    fn secret_columns_never_exported_or_imported() {
+        for (_, cols) in EXPORT_SCHEMA {
+            for c in *cols {
+                assert!(!is_secret_column(c), "{c} must not be allowlisted");
+            }
+        }
+        assert!(is_secret_column("token_hash"));
+        assert!(!is_secret_column("prev_hash") && !is_secret_column("entry_hash"));
+        // Old exports carrying token_hash validate (it is dropped on
+        // import), so pre-fix backups still restore minus credentials.
+        let old = serde_json::json!({"crewdiary_export":1,
+            "agents":[{"id":1,"name":"a","token_hash":"deadbeef"}]});
+        assert!(validate_import(&old).is_ok());
+    }
 }

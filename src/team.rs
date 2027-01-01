@@ -1,9 +1,16 @@
 //! Team / multi-user (local only).
 //!
-//! Single-boss is the default and stays unchanged: with no users in the
-//! DB, every local CLI call is the boss. Once the boss adds people,
-//! identity comes from CREWDIARY_USER (+ CREWDIARY_USER_TOKEN when the
-//! user was given a token). Roles:
+//! Single-boss is the default: with no users in the DB, every local CLI
+//! call is the boss. That is a trust boundary, stated plainly:
+//! crewdiary gates cooperative agents through its CLI/hook/MCP surface;
+//! it is not a sandbox against a same-OS-user process, which can run
+//! boss commands or edit the SQLite DB directly. The optional boss
+//! token narrows that gap on the CLI surface: once enrolled (see
+//! `require_boss_token`), boss powers — decide, budget, autonomy, team
+//! roles — additionally require CREWDIARY_BOSS_TOKEN, a secret the
+//! boss presents per command and never puts in an agent's environment.
+//! Once the boss adds people, identity comes from CREWDIARY_USER
+//! (+ CREWDIARY_USER_TOKEN when the user was given a token). Roles:
 //!   boss   — everything, incl. team management
 //!   admin  — approve decisions, manage agents/tasks, not team roles
 //!   member — assign/manage own agents' tasks, own schedule/dumps
@@ -41,6 +48,56 @@ pub fn valid_role(s: &str) -> Result<()> {
     }
 }
 
+/// Settings key holding sha256(boss token); the token itself is never stored.
+const BOSS_TOKEN_HASH_KEY: &str = "boss_token_hash";
+
+fn boss_token_hash(conn: &Connection) -> Option<String> {
+    db::setting(conn, BOSS_TOKEN_HASH_KEY).filter(|h| !h.trim().is_empty())
+}
+
+fn presented_boss_token() -> Option<String> {
+    std::env::var("CREWDIARY_BOSS_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
+/// True when no boss token is enrolled, or the presented
+/// CREWDIARY_BOSS_TOKEN matches the enrolled hash (constant-time).
+/// Enrolment is trust-on-first-use: presenting CREWDIARY_BOSS_TOKEN
+/// when none is enrolled stores its hash, so the boss should enrol
+/// before agents run and keep the token out of agent environments.
+/// (A same-user process can still edit the DB — see module docs;
+/// this guards the CLI surface, it is not an OS sandbox.)
+pub fn boss_token_ok(conn: &Connection) -> bool {
+    boss_token_ok_with(conn, presented_boss_token())
+}
+
+fn boss_token_ok_with(conn: &Connection, presented: Option<String>) -> bool {
+    match (boss_token_hash(conn), presented) {
+        (None, None) => true,
+        (None, Some(token)) => {
+            let _ = db::set_setting(conn, BOSS_TOKEN_HASH_KEY, &db::sha256_hex(token.as_bytes()));
+            true
+        }
+        (Some(_), None) => false,
+        (Some(hash), Some(token)) => db::hash_eq(&db::sha256_hex(token.as_bytes()), &hash),
+    }
+}
+
+/// Gate for boss-only paths (decide/budget/autonomy via
+/// `current_actor` downgrade, team role paths directly here).
+/// No-op until a boss token is enrolled.
+pub fn require_boss_token(conn: &Connection) -> Result<()> {
+    if boss_token_ok(conn) {
+        return Ok(());
+    }
+    bail!(
+        "a boss token is enrolled — present it for this command: \
+         CREWDIARY_BOSS_TOKEN=<token> crewdiary … (keep it out of agent environments)"
+    )
+}
+
 fn user_count(conn: &Connection) -> i64 {
     conn.query_row("SELECT COUNT(*) FROM users WHERE disabled=0", [], |r| {
         r.get(0)
@@ -53,12 +110,23 @@ fn user_count(conn: &Connection) -> i64 {
 /// - CREWDIARY_USER set -> that user; token checked if one was issued.
 /// - Team exists but no identity -> refuse mutating identity: viewer,
 ///   so read commands work and writes explain themselves.
+/// - Boss token enrolled but not presented -> boss is downgraded to
+///   viewer, so decide/budget/autonomy/role paths (which all resolve
+///   the actor here) refuse while reads keep working. Admins keep
+///   their delegated powers; the boss token guards the boss secret.
 pub fn current_actor(conn: &Connection) -> Result<Actor> {
     if user_count(conn) == 0 {
+        if boss_token_ok(conn) {
+            return Ok(Actor {
+                id: None,
+                name: "boss".into(),
+                role: "boss".into(),
+            });
+        }
         return Ok(Actor {
             id: None,
-            name: "boss".into(),
-            role: "boss".into(),
+            name: "boss (unverified)".into(),
+            role: "viewer".into(),
         });
     }
     let name = match std::env::var("CREWDIARY_USER") {
@@ -91,6 +159,13 @@ pub fn current_actor(conn: &Connection) -> Result<Actor> {
             );
         }
     }
+    if role == "boss" && !boss_token_ok(conn) {
+        return Ok(Actor {
+            id: Some(id),
+            name: format!("{name} (unverified)"),
+            role: "viewer".into(),
+        });
+    }
     Ok(Actor {
         id: Some(id),
         name,
@@ -114,7 +189,8 @@ pub fn require_approve(actor: &Actor) -> Result<()> {
     if !actor.can_approve() {
         bail!(
             "'{}' ({}) cannot approve decisions — boss/admin only. \
-             Agents never can, members ask the boss.",
+             Agents never can, members ask the boss. \
+             (Boss token enrolled? Present CREWDIARY_BOSS_TOKEN.)",
             actor.name,
             actor.role
         );
@@ -158,6 +234,7 @@ pub fn add(conn: &Connection, name: &str, role: &str) -> Result<()> {
     if name.is_empty() || name.chars().any(|c| c.is_control() || c == '/') {
         bail!("user name must be non-empty without control characters or '/'");
     }
+    require_boss_token(conn)?;
     let actor = current_actor(conn)?;
     let first = user_count(conn) == 0;
     if !first && !actor.is_boss() {
@@ -235,6 +312,7 @@ pub fn list(conn: &Connection) -> Result<()> {
 
 pub fn set_role(conn: &Connection, name: &str, role: &str) -> Result<()> {
     valid_role(role)?;
+    require_boss_token(conn)?;
     let actor = current_actor(conn)?;
     if !actor.is_boss() {
         bail!("only the boss can change roles");
@@ -275,6 +353,7 @@ pub fn set_role(conn: &Connection, name: &str, role: &str) -> Result<()> {
 }
 
 pub fn set_disabled(conn: &Connection, name: &str, disabled: bool) -> Result<()> {
+    require_boss_token(conn)?;
     let actor = current_actor(conn)?;
     if !actor.is_boss() {
         bail!("only the boss can disable/enable team members");
@@ -323,6 +402,16 @@ pub fn set_disabled(conn: &Connection, name: &str, disabled: bool) -> Result<()>
 }
 
 pub fn reissue_token(conn: &Connection, name: &str) -> Result<()> {
+    // Re-issuing the boss's own team token is a boss power; members
+    // re-issuing their own token only need their current token.
+    let target_role: Option<String> = conn
+        .query_row("SELECT role FROM users WHERE name=?1", params![name], |r| {
+            r.get(0)
+        })
+        .ok();
+    if target_role.as_deref() == Some("boss") {
+        require_boss_token(conn)?;
+    }
     let actor = current_actor(conn)?;
     if !actor.is_boss() && actor.name != name {
         bail!("only the boss (or the user themself) can re-issue a token");
@@ -387,4 +476,26 @@ pub fn whoami(conn: &Connection) -> Result<()> {
         println!("Single-boss mode — no team yet. crewdiary team add <name> --role member");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boss_token_enrols_then_gates() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+            .unwrap();
+        // Not enrolled, nothing presented: unchanged single-boss behaviour.
+        assert!(boss_token_ok_with(&conn, None));
+        // First presentation enrols (hash only, never the token).
+        assert!(boss_token_ok_with(&conn, Some("boss-secret".into())));
+        let stored = boss_token_hash(&conn).unwrap();
+        assert_eq!(stored, db::sha256_hex(b"boss-secret"));
+        // Enrolled: absent or wrong token fails, correct passes.
+        assert!(!boss_token_ok_with(&conn, None));
+        assert!(!boss_token_ok_with(&conn, Some("agent-guess".into())));
+        assert!(boss_token_ok_with(&conn, Some("boss-secret".into())));
+    }
 }

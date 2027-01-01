@@ -5,7 +5,7 @@
 <p align="center">
   <strong>Your AI agents report to you, ask before risky moves, prove done, and remember every verdict.</strong><br>
   A local-first GUI diary + approval gate for people who manage agents — coders and non-coders alike.<br>
-  Agents can never approve their own decisions. That rule is enforced in code, not in a prompt.
+  Through the gate, agents cannot approve their own decisions — that rule is enforced in code, not in a prompt. (Trust boundary, honestly stated: crewdiary gates cooperative agents; it is not a sandbox against a same-user shell. See <a href="#trust-boundary--read-this">Trust boundary</a>.)
 </p>
 
 <p align="center">
@@ -34,7 +34,16 @@
 
 ## Install — pick your door
 
-**Door 1 · Paste one prompt (easiest, made for non-coders).**
+**Door 0 · The standalone app (boss door, zero terminal).**
+Download the crewdiary app for Windows (.exe), macOS (.dmg) or Linux
+(AppImage/.deb) from [Releases](https://github.com/XplosiveSkull/crewdiary/releases),
+double-click, and you are the boss: native window, tray icon with
+pending-verdict count, notifications when a decision waits, first-run
+welcome that connects your agents for you. No terminal anywhere.
+*(Installer builds land with the first app release; until then Doors
+1–3 below are live today.)*
+
+**Door 1 · Paste one prompt (agent door).**
 Give this to Claude Code, Codex, OpenCode, or any agent with a shell.
 It installs crewdiary, connects itself, and brings you a test approval
 to decide. You never touch a terminal.
@@ -309,8 +318,11 @@ installs the five memory skills above — 14 skills total, one install.
   on top of the automatic journal above. You read; the crew already
   wrote.
 - **Trust controls** — per-agent autonomy dial (Watch / Ask / Auto),
-  budget caps, standing orders, panic freeze. Agents cannot raise
-  their own autonomy or budget. Human-only, enforced in code, tested.
+  budget caps, standing orders, panic freeze. Through crewdiary's
+  surface, agents cannot raise their own autonomy or budget —
+  human-only commands, enforced in code, tested. An optional boss
+  token (`CREWDIARY_BOSS_TOKEN`) additionally guards decide / budget /
+  autonomy / team-role commands. See the trust boundary below.
 
 ## See it in 15 seconds
 
@@ -417,9 +429,11 @@ such). Anything with a shell can report via the CLI; there is also a
 local MCP server (`crewdiary mcp`).
 
 **Can an agent approve itself or loosen its own leash?**
-No. Approving, autonomy and budgets are human-only commands, enforced
-in code and covered by tests. An expired approval blocks — silence is
-never a yes.
+Not through crewdiary: approving, autonomy and budgets are human-only
+commands, enforced in code and covered by tests, and an expired
+approval blocks — silence is never a yes. But read the trust boundary
+below: an agent with an unrestricted shell as your OS user is outside
+what any local tool can sandbox.
 
 **What is honestly not finished?**
 `npx crewdiary setup` (npm unpublished), Windows/macOS binaries
@@ -437,6 +451,50 @@ We would rather label a limit than sell you a claim.
 Chat scrolls away. crewdiary gives every ask an expiry, every verdict
 a permanent chained record, every "done" a proof check, and every
 repeat question a precedent. That memory is the asset that compounds.
+
+## Trust boundary — read this
+
+crewdiary is a **gate for cooperative agents, not a sandbox**. It
+enforces its rules on every surface it controls — CLI, blocking hook,
+MCP tools, GUI, paired phone: an agent using those surfaces cannot
+approve its own decision, raise its autonomy or budget, or edit
+frozen criteria, and silence always blocks.
+
+What it cannot do: an agent process running as **your OS user with an
+unrestricted shell** can step outside those surfaces — run boss
+commands directly, or edit the SQLite diary in `~/.crewdiary`
+(the hash chain makes history edits *detectable* at the exact entry,
+not impossible). No purely local tool can prevent that; real
+isolation needs an OS boundary (separate user, container, VM) around
+the agent.
+
+Hardening that ships today:
+
+- **Boss token (optional):** present `CREWDIARY_BOSS_TOKEN=<secret>`
+  on a boss command once to enrol it (only its SHA-256 hash is
+  stored). From then on, decide / budget / autonomy / team-role
+  commands refuse unless the token is presented. Keep it in your
+  password manager, present it per command, and never put it in an
+  agent's environment. Enrol before agents run — first presentation
+  is trusted. This guards the CLI surface; it does not stop a
+  same-user process editing the DB directly.
+- **Agent tokens are presented, never self-read:** a connected agent
+  must present `CREWDIARY_AGENT_TOKEN`; the verifier never reads the
+  token file itself. Tokenless legacy agents are identification
+  only, not authentication — connect them to upgrade.
+- **Tokens come from the OS CSPRNG** on every platform (including
+  Windows) and minting fails closed without OS entropy — no
+  time/pid fallback.
+- **Diary permissions:** on Unix, `~/.crewdiary` is `0700` and the
+  database `0600`, so other local users cannot read it.
+- **Proof grading is labelled:** pin the check command in a frozen
+  criterion (`--criterion "tests|all tests pass|cmd:cargo test"`) and
+  only that command can prove it; unpinned receipts are shown as
+  **self-graded**. Receipts record command, cwd and git HEAD.
+- **Phone pairing is trusted-network only:** LAN mode is cleartext
+  HTTP; pair on Wi-Fi you trust or over Tailscale/VPN.
+
+Full policy: [SECURITY.md](https://github.com/XplosiveSkull/crewdiary/blob/main/SECURITY.md).
 
 ## Roadmap
 
@@ -459,8 +517,9 @@ Issues and pull requests welcome — see
 [CONTRIBUTING](https://github.com/XplosiveSkull/crewdiary/blob/main/CONTRIBUTING.md)
 and
 [SECURITY](https://github.com/XplosiveSkull/crewdiary/blob/main/SECURITY.md).
-Ground rules: local-first, append-only, agents never self-approve,
-every change ships tests, honest labels for mock vs real.
+Ground rules: local-first, append-only, agents never self-approve
+through the gate, every change ships tests, honest labels for mock
+vs real — and for the trust boundary.
 
 ## Star it if your agents need a boss
 
@@ -471,8 +530,8 @@ next boss finds it, and install it before your next session.
 Created and maintained by
 **[XplosiveSkull](https://github.com/XplosiveSkull)** — built in the
 open with an AI crew, under the rule that became the product: agents
-write the diary, ask before risky moves, and can never approve
-themselves.
+write the diary, ask before risky moves, and cannot approve
+themselves through the gate.
 
 ## Licence
 

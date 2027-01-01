@@ -280,7 +280,7 @@ main{min-width:0;padding:var(--s5) var(--s6) 112px;max-width:1440px;width:100%;m
   display:inline-flex;margin-top:var(--s3);padding:6px var(--s3);border-radius:var(--r-pill);
   background:var(--accent-soft);color:var(--accent-text);font-size:var(--text-meta);font-weight:600;
 }
-.notenote{margin-top:var(--s3);width:min(420px,100%);min-height:36px;padding:0 var(--s3);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--tile)}
+.notenote{margin-top:var(--s3);width:min(560px,100%);box-sizing:border-box;min-height:36px;padding:0 var(--s3);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--tile)}
 .alwaysbtn{
   display:inline-flex;align-items:center;gap:var(--s2);margin-top:var(--s3);
   min-height:34px;padding:0 var(--s3);border-radius:var(--r-pill);
@@ -324,8 +324,8 @@ main{min-width:0;padding:var(--s5) var(--s6) 112px;max-width:1440px;width:100%;m
 .jrow time{margin-left:auto}
 .jrow.tl time{margin-left:0}
 .jrow.tl>span:last-child{flex:1;min-width:0}
-.logkind{flex:0 0 148px;font-size:var(--text-meta);font-weight:700;letter-spacing:.05em;
-  text-transform:uppercase;color:var(--meta);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logkind{flex:0 1 168px;min-width:0;font-size:var(--text-meta);font-weight:700;letter-spacing:.05em;
+  text-transform:uppercase;color:var(--meta);overflow-wrap:anywhere}
 .logkind.decision{color:var(--accent-text)}
 .logkind.run{color:var(--approve-text)}
 .logrow .logtxt{min-width:0}
@@ -479,14 +479,15 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
   transition:transform .15s var(--spring);
 }
 .dumpgo:active{transform:scale(.96)}
-.freezebanner,.offlinebar{
+.freezebanner,.offlinebar,.loaderror{
   display:none;align-items:center;gap:var(--s3);margin-bottom:var(--s4);
   padding:var(--s3) var(--s4);border-radius:var(--r-control);font-weight:600;
 }
-.freezebanner{background:var(--reject-soft);color:var(--reject-text)}
+.freezebanner,.loaderror{background:var(--reject-soft);color:var(--reject-text)}
+.loaderror .btn{margin-left:auto;flex:0 0 auto}
 .offlinebar{background:var(--info-soft);color:var(--info-text)}
 .offlinebar svg{width:18px;height:18px;flex:0 0 auto}
-.freezebanner.show,.offlinebar.show{display:flex}
+.freezebanner.show,.offlinebar.show,.loaderror.show{display:flex}
 #toast{
   position:fixed;left:50%;bottom:96px;z-index:50;transform:translate(-50%,16px);
   display:flex;align-items:center;gap:var(--s3);max-width:calc(100vw - 32px);
@@ -593,6 +594,8 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
 </aside>
 <main>
   <div class="freezebanner" id="freezebanner" role="alert">CREW FROZEN — every agent tool call is blocked. Unfreeze when you are ready, Boss.</div>
+  <div class="loaderror" id="loaderror" role="alert"><span id="loaderrortext">Could not load the diary.</span><button class="btn ghost" type="button" onclick="load()">Retry</button></div>
+  <noscript><div class="loaderror show" role="alert">crewdiary needs JavaScript to show the diary. Enable JavaScript for this local page, then reload.</div></noscript>
   <div class="offlinebar" id="offlinebar" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></svg>You are offline — crewdiary is local, your diary is safe on this machine.</div>
   <div class="topbar"><span class="crumb">crewdiary / <b id="crumbview">Decide</b></span><span class="gatepill" id="gatepill">Gate armed · agents ask first</span><span class="sp"></span><span class="topdate" id="topdate"></span><span class="dotslabel" id="accentlabel">Accent</span><div class="dots" id="accentPicker" role="group" aria-labelledby="accentlabel"></div><button class="assignwork" id="assignwork" type="button">+ Assign work</button></div>
   <div class="headrow"><header>
@@ -642,9 +645,9 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
     <section class="card module" id="decjournalcard"><p class="label">Decision journal</p><div id="decjournal"></div></section>
   </div>
 
-  </section><section class="view" data-view="crew"><div class="crewgrid" id="crewgrid"></div><section class="card module" id="crew"><p class="label">Crew · boss view</p><div id="bosstable"></div></section>
+  </section><section class="view" data-view="crew"><div class="crewgrid" id="crewgrid"><div class="card empty"><b>Opening the diary…</b>Loading your crew.</div></div><section class="card module" id="crew"><p class="label">Crew · boss view</p><div id="bosstable"></div></section>
 
-  </section><section class="view" data-view="report"><section class="card module" id="report"><p class="label">Report</p><div id="reportbody"></div></section>
+  </section><section class="view" data-view="report"><section class="card module" id="report"><p class="label">Report</p><div id="reportbody"><div class="empty"><b>Opening the diary…</b>Loading your report.</div></div></section>
 
   </section><section class="view" data-view="connect"><section class="card module" id="connect">
     <p class="label">Connect your crew</p>
@@ -659,7 +662,7 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
 <p class="meta">Rules every agent reads at session start. Only you can edit them — agents can never change their own orders.</p>
 <textarea class="orders" id="orderstext" aria-label="Standing orders" placeholder="- Ask before spending money or deleting anything."></textarea>
 <div class="btnrow"><button class="btn primary" id="orderssave" type="button">Save orders</button><span class="meta" id="ordersnote"></span></div><p class="meta" style="margin-top:var(--s3)">Enforced in the gate: a matching order holds the action for <b>every</b> autonomy, stamped in the diary. Lines like “Ask before publishing” or “regex: rm\\s+-rf” work.</p><div id="rulelist" aria-label="Precedent rules"></div></section>
-</section><section class="view" data-view="settings"><section class="card module" id="settings">
+</section><section class="view" data-view="settings"><section class="card module" id="settingscard">
     <div class="cardhead"><p class="label">Settings</p><span class="cardhead-r">This machine only · zero network</span></div>
     <div class="setgrid">
       <div class="setsection"><h3>Appearance</h3>
@@ -699,6 +702,17 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
   </section><p class="meta credit">Created by <b>XplosiveSkull</b> · Agents write the diary, ask before risky moves, you approve — they can never approve themselves. · Report. Ask. Remember. · local-first · zero network · this machine only</p>
 </main></div>
 <div class="keys" id="keys" role="dialog" aria-label="Keyboard shortcuts"><div><p class="label">Shortcuts</p><p><kbd>⌘K</kbd> or <kbd>/</kbd> search</p><p><kbd>d</kbd> brain dump</p><p><kbd>?</kbd> this panel · <kbd>Esc</kbd> close</p><p class="meta">No single-key approve — decisions always need a deliberate click.</p><button class="btn ghost" id="keysclose" type="button">Close</button></div></div><div id="toast" role="status"></div>
+<div id="welcome" role="dialog" aria-modal="true" aria-labelledby="welcometitle" hidden style="position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:color-mix(in srgb,var(--ink) 28%,transparent);backdrop-filter:blur(18px)">
+<section class="card" style="max-width:520px;margin:var(--s5);padding:var(--s6)">
+<p class="label">Welcome, boss</p><h2 id="welcometitle" style="margin:var(--s2) 0">Your crew, one app. No terminal.</h2>
+<p class="meta">Connect your agents, install the 14 BossBook + memory skills, then try one test verdict. Everything stays on this machine.</p>
+<div id="welcomeerr" class="meta" role="alert" style="color:var(--reject-text)"></div>
+<div style="display:flex;gap:var(--s3);flex-wrap:wrap;margin-top:var(--s5)">
+<button class="btn primary" id="welcomesetup">Connect my agents</button>
+<button class="btn ghost" id="welcometest">Try a test verdict</button>
+<button class="btn ghost" id="welcomeskip">Skip for now</button></div>
+<p class="meta" style="margin-top:var(--s4)">Step 1 connect · Step 2 test verdict · Step 3 Decide screen</p>
+</section></div>
 <script>
 const TOKEN="__TOKEN__";
 const $=s=>document.querySelector(s);
@@ -929,8 +943,6 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Escape"){$("#keys").classList.remove("show");}
   if(e.key.toLowerCase()==="d"){$("#dump").focus();}
 });
-document.querySelectorAll("#nav a").forEach(a=>a.onclick=()=>{
-  document.querySelectorAll("#nav a").forEach(x=>{x.classList.remove("on");x.removeAttribute("aria-current")});a.classList.add("on");a.setAttribute("aria-current","page");});
 async function alwaysLike(id){const d=(STATE.brief.waiting||[]).find(x=>x.id===id);if(!d)return;
  const pattern=d.title.replace(/^Gate:\s*/i,"").replace(/\?$/,"").trim();
  try{await api("/api/precedent",{pattern,action:"approve",agent:d.agent});
@@ -959,10 +971,15 @@ async function connectTool(slug){try{const r=await api("/api/connect",{tool:slug
     Paste where: ${esc(r.paste_where)}${r.hook_where?" · hook: "+esc(r.hook_where):""}</p>
     <pre>${esc(r.hook_snippet||r.snippet)}</pre><p class="meta">${esc(r.next)}</p>`;
   toast(`${r.agent} joined the crew`);load();}catch(e){toast(e.message)}}
-async function load(){try{STATE=await api("/api/state");render();}
-  catch(e){$("#headline").innerHTML="Could not open <em>the diary.</em>";
-    $("#queue").innerHTML='<div class="empty"><b>Diary unreachable.</b>Check the terminal running crewdiary, then retry.</div>';
-    $("#subline").innerHTML=esc(e.message)+'<br><button class="btn ghost retry" onclick="load()">Retry</button>';}}
+function showLoadError(e){const bar=$("#loaderror");
+  $("#loaderrortext").textContent="Could not load the diary: "+(e&&e.message?e.message:e)+". Check the terminal running crewdiary, then retry.";
+  bar.classList.add("show");
+  $("#headline").innerHTML="Could not open <em>the diary.</em>";
+  $("#queue").innerHTML='<div class="empty"><b>Diary unreachable.</b>Check the terminal running crewdiary, then retry.</div>';
+  $("#subline").innerHTML=esc(e&&e.message?e.message:String(e))+'<br><button class="btn ghost retry" onclick="load()">Retry</button>';}
+async function load(){try{STATE=await api("/api/state");render();maybeWelcome();
+    $("#loaderror").classList.remove("show");}
+  catch(e){showLoadError(e);}}
 addEventListener("offline",()=>$("#offlinebar").classList.add("show"));
 addEventListener("online",()=>{$("#offlinebar").classList.remove("show");load();});
 if(!navigator.onLine)$("#offlinebar").classList.add("show");
@@ -1060,15 +1077,25 @@ report:["Report","Proof, <em>not promises.</em>","A report card you can share �
 connect:["Connect","Connect in <em>one command.</em>","Pick an agent. Test the gate. Done — diary fills itself."],
 hands:["Hands","Hands that <em>ask first.</em>","BossBook skills and tappra hands, inside one crewdiary."],
 settings:["Settings","Your rules. <em>Your machine.</em>","Standing orders agents can read, never edit. Privacy by default."]};
-function showView(v){CURVIEW=v;
+function viewFromHash(){const h=location.hash.replace(/^#/,"").split(/[?&/]/)[0];
+ return VIEWMETA[h]?h:null;}
+function showView(v,skipLoad){if(!VIEWMETA[v])v="decide";CURVIEW=v;
  document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.dataset.view===v));
  document.querySelectorAll("[data-nav]").forEach(a=>{const on=a.dataset.nav===v;a.classList.toggle("on",on);
   if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
  $("#crumbview").textContent=VIEWMETA[v][0];
- if(STATE)renderDense(STATE.brief);
- window.scrollTo(0,0);document.querySelector("main").scrollTop=0;if(v==="decide"&&typeof load==="function")load();}
+ /* Keep the hash truthful without firing hashchange (no loop):
+    refresh/deep-link lands back on this view. */
+ if(location.hash!=="#"+v){try{history.replaceState(null,"","#"+v)}catch(_){location.hash=v;}}
+ if(STATE){try{renderDense(STATE.brief)}catch(e){showLoadError(e);}}
+ window.scrollTo(0,0);document.querySelector("main").scrollTop=0;
+ if(v==="decide"&&!skipLoad&&typeof load==="function")load();}
 document.querySelectorAll("[data-nav]").forEach(a=>a.addEventListener("click",e=>{e.preventDefault();showView(a.dataset.nav)}));
-{const v=new URLSearchParams(location.search).get("view");if(v&&VIEWMETA[v])showView(v);}
+addEventListener("hashchange",()=>{const v=viewFromHash();
+ if(v){if(v!==CURVIEW)showView(v);}else if(location.hash)showView("decide");});
+/* Initial view: hash wins (deep link/refresh), then legacy ?view=. */
+{const v=viewFromHash()||new URLSearchParams(location.search).get("view");
+ showView(VIEWMETA[v]?v:"decide",true);}
 $("#assignwork").onclick=()=>{showView("planner");setTimeout(()=>$("#assignwhat").focus(),60)};
 /* move journal cards into journal view, search into rail (mock), dump stays pinned */
 (function(){const jv=document.querySelector('[data-view="journal"]');
@@ -1126,4 +1153,19 @@ function renderDense(b){if(!b)return;
   bars.innerHTML=b.week.map(d=>`<figure><b>${d.events}</b><i style="height:${Math.max(4,d.events/max*150)}px"></i><figcaption>${esc(d.label)}</figcaption></figure>`).join("");
   rb.prepend(bars);}
 }
+
+/* First-run welcome (standalone app): connect -> test verdict -> Decide. */
+function maybeWelcome(){const w=$("#welcome");if(!w)return;
+  const show=STATE&&STATE.first_run&&!store.get("cd-welcome-done");
+  w.hidden=!show;w.style.display=show?"grid":"none";
+  if(show)$("#welcomesetup")?.focus();}
+async function welcomeDone(view){store.set("cd-welcome-done","1");$("#welcome").hidden=true;$("#welcome").style.display="none";await load();if(view)showView(view);}
+document.addEventListener("click",async e=>{
+  if(e.target.id==="welcomeskip")welcomeDone("decide");
+  if(e.target.id==="welcomesetup"){e.target.disabled=true;e.target.textContent="Connecting…";
+    try{await api("/api/setup-all",{});toast("Agents connected — skills installed");welcomeDone("connect");}
+    catch(err){$("#welcomeerr").textContent="Setup could not finish: "+err.message+" — you can retry from Connect.";}
+    e.target.disabled=false;e.target.textContent="Connect my agents";}
+  if(e.target.id==="welcometest"){try{await api("/api/test-gate",{});toast("Test verdict waiting in Decide");welcomeDone("decide");}
+    catch(err){$("#welcomeerr").textContent="Test verdict failed: "+err.message;}}});
 </script></body></html>

@@ -1,9 +1,20 @@
 # Changelog
 
+## Unreleased — Standalone app (Tauri), zero terminal
+- **crewdiary app**: Tauri v2 native window wrapping the same Apple-glass GUI + Rust core in-process (token-guarded loopback, no browser, no console on Windows). Tray icon with pending-verdict tooltip + Open/Freeze/Start-at-login/Quit, native notifications when decisions arrive, single-instance, window size/position remembered, close-to-tray, `crewdiary://` deep link, auto-updater wired to GitHub Releases (signing key is a maintainer secret step — see docs).
+- First-run welcome in the GUI: connect agents (all 14 skills) → test verdict → Decide screen. Errors as GUI cards, never terminal text.
+- Core refactored to a library (`src/lib.rs` + `desktop` facade); CLI unchanged for agents. Installer targets: Windows NSIS .exe, macOS .dmg (arm+intel), Linux AppImage+.deb via CI app-release workflow.
+
+## 0.23.1 — 2027-01-01 — Full-test flaw fixes
+- Settings view no longer renders shifted with a blank band (`#settings` hash anchored to the card id; renamed).
+- Decide note placeholder and Journal live-log labels no longer truncate.
+- `shift ack` accepts the `.md` packet path (resolves the `.md.json` sibling).
+
 ## 0.23.0 — 2027-01-01 — One setup, fourteen skills, finished glass
 - Single-touch setup now installs **all 14 skills** into every detected agent (Claude Code, Codex, OpenCode, Cursor, Gemini, Hermes, Muse): BossBook's nine rules plus the five memory skills from 0.22.0 (already-answered, scarbook, receipts, shift-change, context-diet). Idempotent, config backups taken, `crewdiary setup --undo` restores configs byte-identical and removes only the skills setup added.
 - GUI glass finalised: legacy CSS generations deleted, one glass token block in `src/app_page.html` is the only token source; Apple-premium glass across Decide, Journal, Planner, Settings, light + dark. A blocked-localStorage kill-switch that could blank every view is fixed; deny-with-note added to the GUI.
 - Install doors hardened: release workflow gains a combined `SHA256SUMS.txt`, macOS arm64 runner pinned; install scripts and the npm shim verify SHA-256 before extracting. README install doors label exactly what is live.
+- Security audit sweep (2027-01-01): OS-CSPRNG tokens fail-closed on every platform, agent-token verifier no longer self-presents, optional CREWDIARY_BOSS_TOKEN guard + honest trust-boundary copy, atomic ledger transactions, import column allowlist + export secret exclusion, gate evasion shapes + empty-hook fail-closed + auto gated on publish/delete/payment, phone cookie 30 days + LAN trusted-network warning, GUI hash routing + error state, app-token redirect/cookie, telegram token off argv, 0700/0600 data permissions, hook secret redaction, proof receipts pinned/self-graded labels, cargo-audit CI job. Behaviour: auto agents now stop for publish/delete/payment; empty hook payloads block.
 - Tests 103/103 unit + 40/40 integration, clippy clean, full-app recording test 70/70 checks pass.
 
 ### Not in this release (honest labels)
