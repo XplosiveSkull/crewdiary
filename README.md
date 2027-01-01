@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/brand/banner.svg" alt="crewdiary — You are the boss. Your agents are the crew." width="100%">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/assets/brand/banner.svg" alt="crewdiary — You are the boss. Your agents are the crew." width="100%">
 </p>
 
 <p align="center">
-  <strong>Your AI agents report to you, ask before risky moves, and remember every verdict.</strong><br>
-  A local-first diary + approval gate for people who manage agents — coders and non-coders alike.<br>
+  <strong>Your AI agents report to you, ask before risky moves, prove done, and remember every verdict.</strong><br>
+  A local-first GUI diary + approval gate for people who manage agents — coders and non-coders alike.<br>
   Agents can never approve their own decisions. That rule is enforced in code, not in a prompt.
 </p>
 
@@ -13,18 +13,24 @@
   <a href="https://crates.io/crates/crewdiary"><img alt="crates.io downloads" src="https://img.shields.io/crates/d/crewdiary.svg?style=flat-square"></a>
   <a href="https://github.com/XplosiveSkull/crewdiary/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/XplosiveSkull/crewdiary/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="https://github.com/XplosiveSkull/crewdiary/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/XplosiveSkull/crewdiary?style=flat-square"></a>
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue?style=flat-square"></a>
+  <a href="https://github.com/XplosiveSkull/crewdiary/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue?style=flat-square"></a>
   <img alt="Rust, single binary" src="https://img.shields.io/badge/Rust-single%20binary-orange?style=flat-square">
   <img alt="Local-first, no account" src="https://img.shields.io/badge/local--first-no%20account%2C%20no%20telemetry-22C55E?style=flat-square">
 </p>
 
 <p align="center">
-  <img src="docs/images/phone-verdict.png" alt="Phone verdict — two decisions waiting, proof status and expiry countdown, one-tap Approve / Reject" width="300">
-  &nbsp;&nbsp;
-  <img src="docs/images/demo-verdict.png" alt="A risky action stopped for the boss's verdict" width="300">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-decide.png" alt="crewdiary GUI — Decide screen: three decisions waiting, standing orders, crew status" width="100%">
 </p>
 
-<p align="center"><em>Real app, generic demo data. A risky action stops. You decide from your phone. The diary remembers.</em></p>
+<p align="center"><em>The boss screen. Decisions wait for you, standing orders guard the crew, nothing moves without your verdict.<br>New GUI design preview, generic demo data — phone verdict below is the real app.</em></p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/phone-verdict.png" alt="Phone verdict — decisions waiting with proof status, expiry countdown, one-tap Approve / Reject" width="280">
+  &nbsp;&nbsp;
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-phone.png" alt="crewdiary on phone — decisions waiting, approve from anywhere" width="280">
+</p>
+
+<p align="center"><em>A risky action stops. You decide from your phone. The diary remembers.</em></p>
 
 ## Install — pick your door
 
@@ -61,6 +67,7 @@ approve or reject it. 5) Read `crewdiary guidance show` and
 ```sh
 cargo install crewdiary
 crewdiary setup        # detects your agents, connects them, proves the gate
+crewdiary app          # open the GUI
 ```
 
 **Door 3 · Download the app.**
@@ -70,7 +77,7 @@ unzip, run `crewdiary setup`.
 *(Binaries are unsigned for now, so Windows/macOS may show a warning.)*
 
 **Door 4 · Just the rules.**
-[BossBook](skills/bossbook/README.md) — nine agent skills for running
+[BossBook](https://github.com/XplosiveSkull/crewdiary/tree/main/skills/bossbook) — nine agent skills for running
 agents like a crew, no binary required:
 
 ```sh
@@ -101,6 +108,25 @@ You run three, five, ten AI agents. Every day they:
 Dashboards watch agents. Orchestrators run agents. Nobody sits where
 *you* sit: the boss who has to decide, trust, and remember.
 
+## One app, every screen
+
+A full GUI, dense by design — every pixel earns its place, no empty
+halves. Decide, Journal, Planner, Crew, Report, Connect, Hands,
+Settings. Dark and light mode, accent colour picker (Approve stays
+green, Reject stays red — always), panic freeze one tap away.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-journal.png" alt="Journal — the diary writes itself, append-only and searchable" width="49%">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-planner.png" alt="Planner — drag the work, keep the receipts" width="49%">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-settings.png" alt="Settings — standing orders, appearance, accent colour, safety" width="49%">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/demo-verdict.png" alt="Real phone verdict — a risky action stopped for the boss" width="240">
+</p>
+
+<p align="center"><em>GUI screens are the new-version design preview; phone verdict is the real app. Generic demo data throughout.</em></p>
+
 ## How it works — Report. Ask. Remember.
 
 | | What happens |
@@ -110,7 +136,7 @@ Dashboards watch agents. Orchestrators run agents. Nobody sits where
 | **Remember** | Your verdicts become precedent. The next similar ask shows how you answered before — and routine calls get faster without getting looser. |
 
 **Ask. Show. Prove.** is the rule book your agents work under:
-[BossBook](skills/bossbook/README.md), nine installable skills
+[BossBook](https://github.com/XplosiveSkull/crewdiary/tree/main/skills/bossbook), nine installable skills
 (ask-boss router, mock-first, ask-before-risky, prove-done,
 plain-verdict, no-slop-design, checklist-build, launch-gate,
 setup-bossbook) written for owners, not programmers.
@@ -146,22 +172,22 @@ setup-bossbook) written for owners, not programmers.
 ## See it in 15 seconds
 
 <p align="center">
-  <img src="docs/images/demo-pair.png" alt="Pair your phone in three steps" width="240">
-  <img src="docs/images/demo-verdict.png" alt="Risky action stopped for your verdict" width="240">
-  <img src="docs/images/demo-all-clear.png" alt="All clear — nothing waiting on you" width="240">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/demo-pair.png" alt="Pair your phone in three steps" width="240">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/demo-verdict.png" alt="Risky action stopped for your verdict" width="240">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/demo-all-clear.png" alt="All clear — nothing waiting on you" width="240">
 </p>
 
-<p align="center"><em>Pair → verdict → all clear. (A recorded demo GIF lands here next; these are real screenshots, generic data.)</em></p>
+<p align="center"><em>Pair, verdict, all clear. Real screenshots, generic data.</em></p>
 
 ```text
-☀ Good morning — Morning Brief
+Good morning — Morning Brief
 ────────────────────────────────────────────────────────────
-⏳ WAITING ON YOU (2)
+WAITING ON YOU (2)
    #3 [HIGH] Publish the release? — codex (waiting 12m, expires in 3h 48m)
-       Proof: PROVEN · tests 123/123 · precedent: you approved v0.20
+       Proof: PROVEN · tests green · precedent: you approved the last one
    #4 [normal] Delete the old branch? — claude-code (waiting 40m)
-▶ RUNNING NOW (1)   #6 hermes — background watch (38m)
-🌙 YESTERDAY        3 done · 1 blocked · 2 decisions made · journal: draft
+RUNNING NOW (1)   #6 hermes — background watch (38m)
+YESTERDAY         3 done · 1 blocked · 2 decisions made · journal: draft
 ```
 
 ## How crewdiary compares
@@ -170,12 +196,12 @@ Other tools each do one half of this job well. crewdiary is the loop.
 
 | | Approval gate | Proof of done | Verdict memory | Boss rules (skills) | Phone verdict | Local-first, no account |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **crewdiary** | ✅ | ✅ receipts | ✅ precedent | ✅ BossBook | ✅ paired phone | ✅ |
-| Approval / firewall tools | ✅ | — | — | — | sometimes (cloud) | varies |
-| Agent memory engines | — | — | ✅ sessions | — | — | varies |
-| Skills packs | — | — | — | ✅ coder-framed | — | ✅ |
+| **crewdiary** | yes | receipts | precedent | BossBook | paired phone | yes |
+| Approval / firewall tools | yes | — | — | — | sometimes (cloud) | varies |
+| Agent memory engines | — | — | sessions | — | — | varies |
+| Skills packs | — | — | — | coder-framed | — | yes |
 | Computer-use drivers | sometimes | — | — | — | — | varies |
-| Chat / dashboard apps | — | — | chat history | — | ✅ cloud | — |
+| Chat / dashboard apps | — | — | chat history | — | cloud | — |
 
 No bashing: if you only need one column, use the specialist. If you
 are the human accountable for what your agents ship, you need the row.
@@ -186,32 +212,35 @@ One Rust binary. No Electron, no database server, no account, zero
 network by default. SQLite + Markdown journal in `~/.crewdiary` — your
 machine, your diary, no lock-in.
 
-```mermaid
-flowchart LR
-    subgraph Crew["Your crew (untrusted writers)"]
-        A1[Claude Code] --- A2[Codex] --- A3[OpenCode · Cursor · Gemini · Hermes · Muse]
-    end
-    Crew -->|report · ask| G{{"crewdiary gate<br/>risky = stop"}}
-    G -->|verdict| B["👑 You, the boss<br/>inbox · phone · brief"]
-    B -->|approve / reject| G
-    G --> L[("Hash-chained diary<br/>SQLite + Markdown")]
-    L -->|precedent| G
-    L --> J["Morning Brief + journal"]
-    BB["BossBook skills<br/>Ask. Show. Prove."] -.->|rules| Crew
-    G --> H["hands<br/>click/type, gate first"]
+```text
+Your crew (Claude Code · Codex · OpenCode · Cursor · Gemini · Hermes)
+        │  report · ask
+        ▼
+  crewdiary gate ── risky = stop ──►  You, the boss (GUI · phone · brief)
+        │                                   │ approve / reject
+        ▼                                   ▼
+  Hash-chained diary (SQLite + Markdown) ◄──┘
+        │
+        ├── precedent ──► next similar ask
+        ├── Morning Brief + journal
+        └── hands (click/type, gate first)
+
+  BossBook skills (Ask. Show. Prove.) ── rules ──► your crew
 ```
 
 Gate-capable agents (Claude Code, Codex, OpenCode) get a real blocking
 hook. The rest are honestly labelled report-only in setup — we never
 claim a gate that isn't there. Full detail:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
-[docs/CONNECT.md](docs/CONNECT.md) · [docs/HOOKS.md](docs/HOOKS.md)
+[ARCHITECTURE](https://github.com/XplosiveSkull/crewdiary/blob/main/docs/ARCHITECTURE.md) ·
+[CONNECT](https://github.com/XplosiveSkull/crewdiary/blob/main/docs/CONNECT.md) ·
+[HOOKS](https://github.com/XplosiveSkull/crewdiary/blob/main/docs/HOOKS.md)
 
 ## Quickstart
 
 ```sh
 cargo install crewdiary
 crewdiary setup              # connect your crew, prove the gate, first verdict
+crewdiary app                # open the GUI
 crewdiary brief              # your Morning Brief
 crewdiary inbox              # decisions waiting on you
 crewdiary decide 3 approve   # unblock an agent
@@ -250,7 +279,9 @@ never a yes.
 for now), real desktop drivers for hands (mock desktop today, safety
 contract real), cloud push notifications (none — local-first), and
 BossBook's measured lift (trap evals are simulated so far; the eval
-harness in [`evals/`](evals/) exists to measure it properly).
+harness in
+[`evals/`](https://github.com/XplosiveSkull/crewdiary/tree/main/evals)
+exists to measure it properly).
 We would rather label a limit than sell you a claim.
 
 **Why not just use chat approvals?**
@@ -260,24 +291,27 @@ repeat question a precedent. That memory is the asset that compounds.
 
 ## Roadmap
 
-Shipped: diary + gate + phone verdict + BossBook (9 skills) + proof
-receipts + hash-chained ledger + precedent memory + hands safety
-contract + eval harness — **v0.21.0** on
+Shipped: GUI app + diary + gate + phone verdict + BossBook (9 skills)
++ proof receipts + hash-chained ledger + precedent memory + hands
+safety contract + eval harness — on
 [crates.io](https://crates.io/crates/crewdiary) and
 [GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases).
 
 Next: npm publish (`npx crewdiary setup`), real OS drivers for hands,
 measured BossBook evals, signed binaries. Detail:
-[docs/ROADMAP.md](docs/ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md)
+[ROADMAP](https://github.com/XplosiveSkull/crewdiary/blob/main/docs/ROADMAP.md) ·
+[CHANGELOG](https://github.com/XplosiveSkull/crewdiary/blob/main/CHANGELOG.md)
 
 ## Contributing
 
-Issues and pull requests welcome — see [CONTRIBUTING.md](CONTRIBUTING.md)
-and [SECURITY.md](SECURITY.md). Ground rules: local-first, append-only,
-agents never self-approve, every change ships tests, honest labels for
-mock vs real.
+Issues and pull requests welcome — see
+[CONTRIBUTING](https://github.com/XplosiveSkull/crewdiary/blob/main/CONTRIBUTING.md)
+and
+[SECURITY](https://github.com/XplosiveSkull/crewdiary/blob/main/SECURITY.md).
+Ground rules: local-first, append-only, agents never self-approve,
+every change ships tests, honest labels for mock vs real.
 
-## Star it if your agents need a boss ⭐
+## Star it if your agents need a boss
 
 If an agent has ever published without asking, claimed done without
 proof, or asked you the same question twice — star the repo so the
@@ -291,5 +325,6 @@ themselves.
 
 ## Licence
 
-[MIT](LICENSE). Free and open source. Third-party patterns credited in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](https://github.com/XplosiveSkull/crewdiary/blob/main/LICENSE).
+Free and open source. Third-party patterns credited in
+[THIRD_PARTY_NOTICES](https://github.com/XplosiveSkull/crewdiary/blob/main/THIRD_PARTY_NOTICES.md).

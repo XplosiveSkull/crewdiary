@@ -1,13 +1,13 @@
 [package]
 name = "crewdiary"
-version = "0.21.0"
+version = "0.21.1"
 edition = "2021"
 license = "MIT"
 authors = ["XplosiveSkull"]
-description = "The crew's diary: local-first planner, decision inbox and auto-journal for a human who works with AI agents."
+description = "You are the boss. Your agents are the crew. Local-first GUI diary + approval gate: agents report, ask before risky moves, prove done, and remember your verdicts."
 readme = "README.md"
 repository = "https://github.com/XplosiveSkull/crewdiary"
-keywords = ["ai-agents", "journal", "planner", "cli", "local-first"]
+keywords = ["ai-agents", "approval", "human-in-the-loop", "journal", "local-first"]
 exclude = ["docs/*.svg", "**/__pycache__/**"]
 categories = ["command-line-utilities", "development-tools"]
 

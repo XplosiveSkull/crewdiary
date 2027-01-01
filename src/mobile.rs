@@ -240,7 +240,9 @@ fn esc(s: &str) -> String {
 }
 
 const MANIFEST: &str = r##"{"name":"crewdiary","short_name":"crewdiary","start_url":"/","display":"standalone","background_color":"#0f0f10","theme_color":"#0f0f10","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"}]}"##;
-const ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect x="72" y="72" width="880" height="880" rx="205" fill="#15171d"/><path d="M 428 355 A 160 160 0 1 0 526 604" fill="none" stroke="#f4f6fa" stroke-width="100"/><path d="M 530 352 H 650 C 765 352 848 422 855 498 L 772 498 C 758 462 708 438 650 438 L 530 620 Z" fill="#f4f6fa"/><path d="M 500 672 H 650 C 740 672 812 622 840 548 L 752 532 C 728 564 692 588 650 588 H 585 Z" fill="#f4f6fa"/><circle cx="838" cy="512" r="68" fill="#15171d"/><circle cx="838" cy="512" r="44" fill="#2f8cff"/></svg>"##;
+/// The locked crewdiary CD icon, byte-for-byte the brand asset.
+/// Never redraw or recolor: assets/crewdiary-logo.svg is the single source.
+const ICON: &str = include_str!("../assets/crewdiary-logo.svg");
 const SW: &str =
     "self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('fetch',e=>{});";
 
@@ -248,7 +250,7 @@ fn page(body: &str) -> String {
     format!(
         r##"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f0f10"><link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0f0f10"><link rel="manifest" href="/manifest.json"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg">
 <title>crewdiary</title><style>
 *{{box-sizing:border-box}}body{{margin:0;font-family:-apple-system,system-ui,sans-serif;color:#fff;
 background:#0f0f10;min-height:100dvh;padding:max(20px,env(safe-area-inset-top)) 16px max(40px,env(safe-area-inset-bottom));max-width:560px;margin:auto}}

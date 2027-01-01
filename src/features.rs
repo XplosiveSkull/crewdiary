@@ -374,7 +374,7 @@ pub fn doctor(conn: &Connection) -> Result<()> {
         ),
         Err(e) => println!("   {} diary chain check failed: {e}", paint("31", "✗")),
     }
-    println!("   · design tokens: {}", crate::tokens::TOKENS_CSS);
+    println!("   · design: one system, locked CD icon, Approve green / Reject red");
     println!(
         "   · approval expiry: high {}h · normal {}h · low {}h (silence blocks)",
         crate::ledger::expiry_hours("high"),

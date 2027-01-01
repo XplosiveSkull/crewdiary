@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.1 — Icon + design consistency
+- Phone PWA icon is now the locked CD brand asset byte-for-byte (assets/crewdiary-logo.svg via include_str!), replacing a hand-drawn variant; favicon + apple-touch-icon added to phone pages.
+- Design tokens aligned to docs/DESIGN-SYSTEM.md values (phone dark palette, per-surface Approve/Reject); doctor no longer prints raw CSS.
+
 ## 0.21.0 — Real drivers + launch prep
 - Linux AT-SPI readiness probe in `hands doctor` (library + session bus); Windows UIA / macOS AX honestly labelled not wired, behind the same safety contract.
 - Launch pack drafts (docs/LAUNCH.md) — nothing posted; maintainer's own words rule.

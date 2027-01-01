@@ -10,12 +10,19 @@
   </defs>
   <rect width="1280" height="640" fill="url(#bg)"/>
   <rect width="1280" height="8" fill="url(#glow)"/>
-  <g transform="translate(96,150)">
-    <rect width="340" height="340" rx="76" fill="#151B23" stroke="#26303D" stroke-width="2"/>
-    <path d="M159 111 A70 70 0 1 0 159 229" fill="none" stroke="#F3F6F9" stroke-width="46"/>
-    <path fill-rule="evenodd" fill="#F3F6F9" d="M189 84 H240 A86 86 0 0 1 240 256 H189 Z M224 130 H237 A40 40 0 0 1 237 210 H224 Z"/>
-    <circle cx="299" cy="170" r="28" fill="#151B23"/><circle cx="299" cy="170" r="19" fill="#2F8CFF"/>
-  </g>
+  <!-- crewdiary locked logo: exact asset assets/crewdiary-logo.svg inlined verbatim, uniform scale only -->
+  <svg x="68.18" y="122.18" width="395.64" height="395.64" viewBox="0 0 1024 1024">
+    <rect x="72" y="72" width="880" height="880" rx="200" fill="#15171d" stroke="#262a34" stroke-width="5"/>
+    <g transform="translate(41 41) scale(0.92)">
+    <!-- C: circular arc, terminals symmetric about the horizontal axis -->
+    <path d="M 506 404 A 132 132 0 1 0 506 620" fill="none" stroke="#f4f6fa" stroke-width="105"/>
+    <!-- D: straight stem + semicircular bowl, even-odd counter -->
+    <path fill-rule="evenodd" fill="#f4f6fa" d="M 575 327 H 715 A 185 185 0 0 1 715 697 H 575 Z M 680 432 H 705 A 80 80 0 0 1 705 592 H 680 Z"/>
+    <!-- blue crew dot seated on the D bowl axis -->
+    <circle cx="888" cy="512" r="68" fill="#15171d"/>
+    <circle cx="888" cy="512" r="44" fill="#2f8cff"/>
+    </g>
+  </svg>
   <text x="512" y="252" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="104" font-weight="700" letter-spacing="-3" fill="#F3F6F9">crewdiary</text>
   <text x="518" y="322" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="600" fill="#F3F6F9">You are the boss.</text>
   <text x="518" y="372" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="40" font-weight="600" fill="#F3F6F9">Your agents are the crew.</text>

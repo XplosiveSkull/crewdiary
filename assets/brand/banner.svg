@@ -10,22 +10,28 @@
   </defs>
   <rect width="1280" height="420" rx="28" fill="url(#bg)"/>
   <rect width="1280" height="6" fill="url(#glow)"/>
-  <!-- CD mark -->
-  <g transform="translate(84,84)">
-    <rect width="252" height="252" rx="56" fill="#151B23" stroke="#26303D" stroke-width="2"/>
-    <path d="M118 82 A52 52 0 1 0 118 170" fill="none" stroke="#F3F6F9" stroke-width="34"/>
-    <path fill-rule="evenodd" fill="#F3F6F9" d="M140 62 H178 A64 64 0 0 1 178 190 H140 Z M166 96 H176 A30 30 0 0 1 176 156 H166 Z"/>
-    <circle cx="222" cy="126" r="21" fill="#151B23"/><circle cx="222" cy="126" r="14" fill="#2F8CFF"/>
-  </g>
+  <!-- crewdiary locked logo: exact asset assets/crewdiary-logo.svg inlined verbatim, uniform scale only -->
+  <svg x="63.38" y="63.38" width="293.24" height="293.24" viewBox="0 0 1024 1024">
+    <rect x="72" y="72" width="880" height="880" rx="200" fill="#15171d" stroke="#262a34" stroke-width="5"/>
+    <g transform="translate(41 41) scale(0.92)">
+    <!-- C: circular arc, terminals symmetric about the horizontal axis -->
+    <path d="M 506 404 A 132 132 0 1 0 506 620" fill="none" stroke="#f4f6fa" stroke-width="105"/>
+    <!-- D: straight stem + semicircular bowl, even-odd counter -->
+    <path fill-rule="evenodd" fill="#f4f6fa" d="M 575 327 H 715 A 185 185 0 0 1 715 697 H 575 Z M 680 432 H 705 A 80 80 0 0 1 705 592 H 680 Z"/>
+    <!-- blue crew dot seated on the D bowl axis -->
+    <circle cx="888" cy="512" r="68" fill="#15171d"/>
+    <circle cx="888" cy="512" r="44" fill="#2f8cff"/>
+    </g>
+  </svg>
   <text x="392" y="168" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="86" font-weight="700" letter-spacing="-2" fill="#F3F6F9">crewdiary</text>
   <text x="396" y="224" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="34" font-weight="600" fill="#F3F6F9">You are the boss. Your agents are the crew.</text>
-  <text x="396" y="272" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="25" fill="#9AA7B4">Report. Ask. Remember. — approvals, proof and memory for AI agents, local-first.</text>
+  <text x="396" y="272" font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="23" fill="#9AA7B4">Report. Ask. Remember. — approvals, proof and memory for AI agents.</text>
   <g font-family="Inter, Geist, -apple-system, 'Segoe UI', sans-serif" font-size="21" font-weight="700">
     <rect x="396" y="304" width="158" height="46" rx="23" fill="#22C55E"/>
     <text x="475" y="334" text-anchor="middle" fill="#062B16">✓ Approve</text>
     <rect x="570" y="304" width="140" height="46" rx="23" fill="#EF4444"/>
     <text x="640" y="334" text-anchor="middle" fill="#2B0606">✕ Reject</text>
-    <rect x="726" y="304" width="238" height="46" rx="23" fill="none" stroke="#2A3644" stroke-width="2"/>
-    <text x="845" y="334" text-anchor="middle" fill="#9AA7B4">agents can't self-approve</text>
+    <rect x="726" y="304" width="288" height="46" rx="23" fill="none" stroke="#2A3644" stroke-width="2"/>
+    <text x="870" y="334" text-anchor="middle" fill="#9AA7B4">agents can't self-approve</text>
   </g>
 </svg>
