@@ -94,19 +94,44 @@ after that is your crew reporting to you.
 
 ---
 
-## The problem
+## Sound familiar?
 
-You run three, five, ten AI agents. Every day they:
+You hired a swarm of AI agents to save time. Somehow **you** became
+the busiest person on the team.
 
-- **Ask too much** — or worse, **don't ask at all** before publishing,
-  deleting, deploying, spending.
-- **Say "done"** when it isn't. No proof, just confidence.
-- **Forget your answers.** You approved this exact thing last week.
-  They ask again. Or they guess.
-- **Scatter the record** across chats you will never find again.
+- **Five agents, five chats, five terminals.** You are the router —
+  copy-pasting context between them, babysitting all day, switching
+  windows just to find who is stuck on what.
+- **"Done!" — it isn't.** The agent declares victory with total
+  confidence. No proof. So you re-check everything yourself, which
+  was the job you gave away.
+- **Risky moves without asking.** Publish, delete, deploy, pay, send —
+  done before you saw it. Or the opposite: permission asked for every
+  tiny step, and your day is a hundred approval popups.
+- **Context scattered everywhere.** Research in one chat, code in
+  another, the decision you made yesterday in a third. Tomorrow the
+  agent forgets your verdict and asks again. Or guesses.
+- **Agents collide.** Two agents edit the same thing, duplicate the
+  same task, contradict each other's work — and you find out last.
+- **No daily record.** "What did my crew actually do today?" Nobody
+  can answer. The work happened; the evidence is buried in chats.
+- **Noise buries the signal.** Notifications everywhere, and the one
+  approval that actually matters is lost in the pile.
 
 Dashboards watch agents. Orchestrators run agents. Nobody sits where
 *you* sit: the boss who has to decide, trust, and remember.
+
+**crewdiary is the boss layer.** Every pain above maps to one feature:
+
+| The pain | crewdiary |
+|---|---|
+| Babysitting five chats | **One inbox + Planner** — schedule and assign crew tasks, drag to done, see waiting/running/done in one place |
+| "Done" with no proof | **Proof receipts** — a claim without a fresh, passing receipt is marked **UNPROVEN** |
+| Risky moves, or asking about everything | **Decision Inbox + phone verdict** — agents ask before publish/delete/pay/send; approve or reject in one tap |
+| Forgotten verdicts, repeat questions | **Precedent memory** — your answers become standing rules, recalled with receipts |
+| Colliding, duplicated work | **Task scheduling with owners** — every task has one agent, one status, one record |
+| No daily record | **Automatic journal + Morning Brief** — the crew reports every task; you read one brief |
+| Notification noise | **Alert hygiene** — quiet hours, snooze and dedup; only real decisions reach you |
 
 ## Your crew writes your journal for you
 
