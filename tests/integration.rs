@@ -1373,7 +1373,7 @@ fn hook_run(home: &PathBuf, source: &str, payload: &str, extra: &[&str]) -> std:
 
 fn wait_gate_decision(home: &PathBuf) -> i64 {
     // Generous: debug binary startup is slow under parallel test load.
-    for _ in 0..200 {
+    for _ in 0..600 {
         let inbox = ok(home, &["inbox", "--json"]);
         if let Some(pos) = inbox.find("\"id\"") {
             let digits: String = inbox[pos..]
@@ -1440,7 +1440,7 @@ fn hook_gate_reject_and_timeout_exit_2() {
         &h,
         "codex",
         r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}"#,
-        &["--timeout", "20"],
+        &["--timeout", "180"],
     );
     let id = wait_gate_decision(&h);
     ok(&h, &["decide", &id.to_string(), "reject"]);

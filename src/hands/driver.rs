@@ -87,6 +87,7 @@ impl MockDriver {
     /// moved, Delete is now under the cursor"). The guarded act path
     /// must emit NO input when this happens. Deliberately not logged
     /// in `log`: nothing was clicked.
+    #[cfg(test)]
     pub fn simulate_layout_shift(&mut self, app: &str, element_id: &str) -> bool {
         let Some(win) = self.window_mut(app) else {
             return false;
@@ -109,6 +110,7 @@ impl MockDriver {
     }
 
     /// Move one element by (dx, dy) — finer layout-shift control.
+    #[cfg(test)]
     pub fn move_element(&mut self, app: &str, element_id: &str, dx: i32, dy: i32) -> bool {
         let Some(win) = self.window_mut(app) else {
             return false;

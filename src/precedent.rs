@@ -253,6 +253,9 @@ pub struct RecallReceipt {
     pub explanation: String,
 }
 
+// Receipt fields are all distinct diary facts; a params struct would
+// obscure the call sites for no safety gain.
+#[allow(clippy::too_many_arguments)]
 pub fn build_receipt(
     rule_id: i64,
     pattern: &str,

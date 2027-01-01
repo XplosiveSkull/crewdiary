@@ -172,7 +172,7 @@ impl Engine {
                 .and_then(|w| w.find(&action.element_id));
             let approved_ok = element
                 .as_ref()
-                .map_or(false, |approved| guard_matches(approved, live));
+                .is_some_and(|approved| guard_matches(approved, live));
             if !approved_ok {
                 self.audit.record(
                     "guard-blocked",

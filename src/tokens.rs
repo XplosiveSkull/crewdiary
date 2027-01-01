@@ -25,6 +25,7 @@ pub const RADIUS_CARD: &str = "20px";
 #[allow(dead_code)]
 pub const SPACE: &str = "16px";
 
+#[cfg(test)]
 pub const TOKENS_CSS: &str = ":root{--cd-approve:#1E9E4A;--cd-reject:#E03224;--cd-bg:#0F0F10;--cd-surface:#17181A;--cd-text:#F4F6FA;--cd-waiting:#FF9F0A;--cd-radius:20px;--cd-space:16px}";
 
 #[cfg(test)]

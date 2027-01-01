@@ -236,6 +236,7 @@ impl Snapshot {
 
     /// Plain-text rendering for terminals. Secret values are absent
     /// by construction (see from_windows).
+    #[cfg(test)]
     pub fn render(&self) -> String {
         let mut out = format!("snapshot {}\n", self.id);
         for e in &self.elements {
@@ -416,6 +417,7 @@ pub struct SemanticSelector {
 }
 
 impl SemanticSelector {
+    #[cfg(test)]
     pub fn label(label: &str) -> SemanticSelector {
         SemanticSelector {
             app: None,
@@ -423,6 +425,7 @@ impl SemanticSelector {
             label: label.into(),
         }
     }
+    #[cfg(test)]
     pub fn role_label(role: Role, label: &str) -> SemanticSelector {
         SemanticSelector {
             app: None,
@@ -470,8 +473,8 @@ impl SemanticSelector {
     fn matches(&self, e: &SnapshotElement) -> bool {
         self.app
             .as_ref()
-            .map_or(true, |a| a.eq_ignore_ascii_case(&e.app))
-            && self.role.map_or(true, |r| r == e.role)
+            .is_none_or(|a| a.eq_ignore_ascii_case(&e.app))
+            && self.role.is_none_or(|r| r == e.role)
             && self.label.eq_ignore_ascii_case(&e.label)
     }
 }
@@ -856,7 +859,7 @@ impl HandsSession {
             .iter()
             .find(|w| w.app == resolved.app)
             .and_then(|w| w.find(&resolved.element_id));
-        let guard_ok = found.map_or(false, |e| {
+        let guard_ok = found.is_some_and(|e| {
             e.role == resolved.role
                 && e.name == resolved.label
                 && e.bounds == resolved.bounds
@@ -936,7 +939,7 @@ impl HandsSession {
 /// Guard check shared with the planner/engine path: does the live
 /// element still match the approved one (role + label + bounds)?
 pub fn guard_matches(approved: &Element, live: Option<&Element>) -> bool {
-    live.map_or(false, |e| {
+    live.is_some_and(|e| {
         e.role == approved.role
             && e.name == approved.name
             && e.bounds == approved.bounds
