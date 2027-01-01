@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.1 — 2027-01-01 — Apple-premium glass UI
+- GUI redesign: frosted glass panels over calm blue-grey ambience, one design-token source (DESIGN.md), airy spacing with zero empty card halves across Decide, Journal, Planner and Settings, light + dark.
+- Audit fixes: decision badge and headline share one count, stat tiles replaced by a single truth line (numbers rendered once), contrast raised to WCAG AA on every text token, Reject strengthened, accent default aligned to the CD blue.
+- README GUI screenshots refreshed from the real glass app. Legacy CSS generations remain aliased under the token layer; their deletion is a documented follow-up cleanup.
+
 ## 0.22.0 — 2027-01-01 — Memory that enforces (five skills, one ledger)
 - Already Answered (`crewdiary answered check|add|list|hook`): ask-gate over the decisions store + captured answers; ALREADY_ANSWERED cites the boss's exact words, STALE asks as a change, supersession never edits history. AskUserQuestion blocked at the hook gate.
 - ScarBook (`crewdiary scar detect|record|check|list`): corrections (Tanglish included) compile to the smallest trap; repeats block in the PreToolUse hook with the boss's words cited.
