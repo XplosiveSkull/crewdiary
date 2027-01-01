@@ -108,6 +108,66 @@ You run three, five, ten AI agents. Every day they:
 Dashboards watch agents. Orchestrators run agents. Nobody sits where
 *you* sit: the boss who has to decide, trust, and remember.
 
+## Your crew writes your journal for you
+
+**Every daily task your AI crew does is reported automatically into
+one journal.** Research, builds, fixes, posts, decisions — logged by
+the agents who did the work, in plain words, as the day happens. You
+stop chasing ten chats to reconstruct your own day. You open one
+Morning Brief, see what is waiting, running and done, and give your
+verdicts. The journal is already written.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-journal.png" alt="crewdiary Journal — every daily task reported automatically by your AI crew" width="100%">
+</p>
+
+<p align="center"><em>One day, one journal, written by the crew. New GUI design preview, generic demo data.</em></p>
+
+| Your crew does | The journal records |
+|---|---|
+| **Research agent** digs into a topic | Findings, sources and the recommendation — not just "research done" |
+| **Coding agent** ships a build | What changed, test results, and proof receipts behind the claim |
+| **Content agent** publishes a post | The post, where it went, and the numbers when they come in |
+| **Any agent** hits a risky move | The ask, your verdict, and the precedent it sets for next time |
+| **You** drag a Planner task to done | It lands in today's journal as a completed entry, receipts attached |
+
+Every entry links back to its verdict, its proof and its precedent —
+so "why did we do this?" always has an answer with a date on it.
+Entries are append-only and hash-chained: history can be corrected
+with a new entry, never quietly rewritten. It lives on your machine
+as SQLite + Markdown. Your diary, your record, no lock-in.
+
+*Honest mechanics:* connected agents report through real hooks
+(Claude Code, Codex, OpenCode) or by calling crewdiary as they work
+(Cursor, Gemini, Hermes and others are labelled report-only in
+setup). Nothing is magically captured from chats crewdiary was never
+connected to — if an agent is on the crew, its work lands in the
+journal; that connection is the whole setup.
+
+## Every feature, working for the boss
+
+One app. Every feature exists so you decide less, trust more, and
+never lose the record.
+
+| Feature | What you get |
+|---|---|
+| **Task scheduling** | Assign work to agents with due times and standing orders; scheduled tasks land in the Planner and report back into the journal when done. |
+| **Drag-drop Planner** | Drag tasks between Today / Running / Waiting / Done. Every move is logged; finished work becomes a journal entry with receipts. |
+| **Automatic daily journal** | Research, builds, fixes, posts and decisions reported by your crew as the day happens — no chasing chats. |
+| **Morning Brief** | One screen each morning: waiting on you, running now, done yesterday. Read it, give verdicts, start your day. |
+| **Decision Inbox** | Risky actions stop and wait for your verdict, with expiry countdowns. Silence blocks — an expired ask never auto-approves. |
+| **Phone verdict** | Pair by QR + code; big plain-language cards, one-tap Approve/Reject, deny-with-note, from anywhere on your network. |
+| **Proof receipts** | "Done" must carry receipts checked against criteria frozen at approval. Stale or missing proof reads **UNPROVEN**. |
+| **Precedent memory** | Your verdicts become standing precedent, recalled on the next similar ask with a "why this applied" receipt. |
+| **Hash-chained diary** | Every entry chained to the last; `crewdiary doctor` verifies history and names the first broken link. |
+| **BossBook skills** | Nine rules your agents work under — Ask. Show. Prove. Mock-first, ask-before-risky, plain verdicts, launch gate. |
+| **Hands safety gate** | Agents click and type for you, but Pay / Delete / Publish stop for your verdict, bound to the exact element approved. *(Mock desktop today; gate and safety contract real.)* |
+| **Single-touch setup** | `crewdiary setup` detects and connects all your agents, installs BossBook, and ends with a test verdict in about a minute. |
+| **Statusline** | Pending verdicts, trust state and freeze status inside your terminal, always visible. |
+| **Telegram verdict** | Decision cards in Telegram for bosses who live there. *(Adapter; phone PWA is the primary verdict surface.)* |
+| **Alert hygiene** | Quiet hours, snooze, dedup and minimum-wait rules — your crew interrupts you only when it matters. |
+| **Dark / light + accent picker** | Both themes, your accent colour, dense GUI that uses every pixel. Approve stays green, Reject stays red — always. |
+
 ## One app, every screen
 
 A full GUI, dense by design — every pixel earns its place, no empty
@@ -116,12 +176,11 @@ Settings. Dark and light mode, accent colour picker (Approve stays
 green, Reject stays red — always), panic freeze one tap away.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-journal.png" alt="Journal — the diary writes itself, append-only and searchable" width="49%">
   <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-planner.png" alt="Planner — drag the work, keep the receipts" width="49%">
+  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-settings.png" alt="Settings — standing orders, appearance, accent colour, safety" width="49%">
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/gui-settings.png" alt="Settings — standing orders, appearance, accent colour, safety" width="49%">
   <img src="https://raw.githubusercontent.com/XplosiveSkull/crewdiary/main/docs/images/demo-verdict.png" alt="Real phone verdict — a risky action stopped for the boss" width="240">
 </p>
 
@@ -163,8 +222,9 @@ setup-bossbook) written for owners, not programmers.
   clicked), and secrets are redacted before anything leaves the
   machine. *(Honest label: hands drives a mock desktop today; the
   safety contract and gate are real, real OS drivers are next.)*
-- **Morning Brief + journal** — waiting on you, today, running now,
-  yesterday. The crew writes the daily journal; you edit and approve.
+- **Morning Brief** — waiting on you, today, running now, yesterday,
+  on top of the automatic journal above. You read; the crew already
+  wrote.
 - **Trust controls** — per-agent autonomy dial (Watch / Ask / Auto),
   budget caps, standing orders, panic freeze. Agents cannot raise
   their own autonomy or budget. Human-only, enforced in code, tested.

@@ -1,8 +1,6 @@
 # crewdiary — Design System
 
-One system across app, phone, CLI and README. This file is the contract;
-[DESIGN.md](DESIGN.md) is the dated exploration history (Sky Glass,
-planner references, mock directions) and does not override this file.
+One system across app, phone, CLI and README. This file is the contract.
 
 > **Honest current state:** tokens are **not yet shared in code.** Each
 > surface hard-codes its own values today (app: `src/app_page.html`, phone:
@@ -82,7 +80,7 @@ card shadow `0 1px 3px rgba(90,70,40,.05)` on paper; phone
 |---|---|---|
 | App (`app_page.html`) | Base `:root` (`#F6F4EF` canvas, `--approve:#177245`, `--reject:#B3261E`, radius 16/10) is overridden by the Paper Ledger layer (`#F7F2E8/#FDFAF3/#191613`, accent `#E89B00`, approve `#DDEBD8/#2E6B34`, reject `#F6E3DC/#A64A3A`, card radius 14) plus later drift-fix layers with many one-off hexes (`#F9F2EA`, `#EDE3D2`, `#FEFBF5`…) | Two token generations in one file; later layers win by cascade order. Integrator: collapse to one `:root` from `src/tokens.rs`, delete dead base values |
 | Phone (`mobile.rs`) | Self-contained dark CSS: bg `#0F0F10`, card `#17181A`, approve `#1E9E4A`, reject `#E03224`, waiting `#FF9F0A`, radius 20/16/999, system font | No shared tokens; green/red hues match semantics but not app hexes (intentional dark variant — keep, but source from tokens file) |
-| Dashboard (`html.rs`) | Sky Glass: blue gradient + orange glow, glass panels, own radius/type tokens (DESIGN.md checklist) | Different skin by design (shareable brief); status colours must still map to approve/reject/waiting semantics |
+| Dashboard (`html.rs`) | Sky Glass: blue gradient + orange glow, glass panels, own radius/type tokens | Different skin by design (shareable brief); status colours must still map to approve/reject/waiting semantics |
 | Widget (`widget.rs`) | Sky Glass mini-card, own hexes (`#4ADE80` green, `#FFB454` amber) | Green/amber not the locked pair; align via tokens |
 | CLI (`main.rs`/`brief.rs`) | ◆ heading family, colour only for urgency/status, `NO_COLOR` + non-TTY respected, agent text sanitised | Keep; map ANSI colours to the same semantics (green approve/done, red reject/high, amber waiting) |
 

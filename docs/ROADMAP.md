@@ -5,7 +5,7 @@
 > door **when published** — see Phase 3; until then cargo/crates.io is the
 > live door). Product: [PRD.md](PRD.md) · Architecture:
 > [ARCHITECTURE.md](ARCHITECTURE.md) · Beta: [BETA.md](BETA.md) ·
-> Design: [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) (history: [DESIGN.md](DESIGN.md)).
+> Design: [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md).
 
 Every phase runs the same gates: checklist first → mock/spec before code →
 unit + integration tests, clippy/fmt clean → fresh-install QA in a temp
