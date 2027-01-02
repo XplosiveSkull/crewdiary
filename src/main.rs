@@ -1,8 +1,8 @@
 use crewdiary::paint;
 use crewdiary::{
     answered, app, brief, connect, daemon, db, demo, diet, dump, engine, features, hands, hook,
-    html, journal, ledger, mcp, mobile, notify, precedent, proof, scar, setup, shift, statusline,
-    team, telegram, tunnel, voice, widget,
+    html, journal, ledger, mcp, mobile, notify, precedent, proof, provider, scar, setup, shift,
+    statusline, team, telegram, tunnel, voice, widget,
 };
 
 use anyhow::{bail, Context, Result};
@@ -331,11 +331,56 @@ enum Cmd {
         #[arg(long, value_name = "FILE")]
         out: Option<String>,
     },
+    /// Providers: switch tool provider — the switch that asks the boss
+    Provider {
+        #[command(subcommand)]
+        action: ProviderAction,
+    },
     /// Demo data so the first run feels alive
     Demo {
         #[command(subcommand)]
         action: DemoAction,
     },
+}
+
+#[derive(Subcommand)]
+enum ProviderAction {
+    /// Tools, current provider, saved providers, presets (keys masked)
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import existing tool config as saved "default" (read-only)
+    Import,
+    /// Boss switch: diff preview, then apply (key via env, never argv)
+    Switch {
+        /// claude-code | codex | gemini | opencode
+        tool: String,
+        /// preset id, see `provider list`
+        preset: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        endpoint: Option<String>,
+        /// Show diff only, change nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Agent request: lands in Decide, boss approves (never self-switch)
+    Request {
+        #[arg(long)]
+        agent: String,
+        tool: String,
+        preset: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        endpoint: Option<String>,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// Boss undo: restore the backup taken before the last switch
+    Undo { tool: String },
 }
 
 #[derive(Subcommand)]
@@ -1170,11 +1215,11 @@ fn run() -> Result<ExitCode> {
                 DecideAction::Reject => ("rejected", None),
                 DecideAction::Answer { text } => ("answered", Some(text.clone())),
             };
-            let (cur_status, title, agent_id): (String, String, i64) = conn
+            let (cur_status, title, agent_id, context): (String, String, i64, String) = conn
                 .query_row(
-                    "SELECT status, title, agent_id FROM decisions WHERE id=?1",
+                    "SELECT status, title, agent_id, context FROM decisions WHERE id=?1",
                     params![id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .with_context(|| {
                     format!("no decision #{id}. See pending ones:  crewdiary inbox")
@@ -1183,6 +1228,31 @@ fn run() -> Result<ExitCode> {
                 bail!(
                     "decision #{id} is already {cur_status} — decisions are permanent history and cannot be re-decided"
                 );
+            }
+            // Provider switch request: approving executes the switch,
+            // but the key is never stored — boss presents it via env
+            // at approve time (or approves in the GUI sheet).
+            if status == "approved" {
+                if let Some(req) = provider::parse_request(&context) {
+                    let key = std::env::var("CREWDIARY_PROVIDER_KEY").unwrap_or_default();
+                    if key.trim().is_empty()
+                        && !matches!(
+                            req["preset"].as_str(),
+                            Some("ollama" | "lmstudio" | "anthropic" | "openai" | "gemini")
+                        )
+                    {
+                        bail!("provider switch needs the key at approve time (never stored): CREWDIARY_PROVIDER_KEY=… crewdiary decide {id} approve — or approve in the app Providers sheet");
+                    }
+                    provider::execute_switch(
+                        &conn,
+                        req["tool"].as_str().unwrap_or(""),
+                        req["preset"].as_str().unwrap_or(""),
+                        req["model"].as_str(),
+                        req["endpoint"].as_str(),
+                        &key,
+                        &actor.name,
+                    )?;
+                }
             }
             let n = conn.execute(
                 "UPDATE decisions SET status=?1, answer=?2, decided_at=?3, decided_by=?4 WHERE id=?5 AND status='pending'",
@@ -2791,6 +2861,134 @@ fn run() -> Result<ExitCode> {
                 }),
             )?;
         }
+        Cmd::Provider { action } => match action {
+            ProviderAction::List { json } => {
+                let state = provider::state_json(&conn)?;
+                if json {
+                    println!("{}", serde_json::to_string_pretty(&state)?);
+                } else {
+                    for t in state["tools"].as_array().cloned().unwrap_or_default() {
+                        let cur = &t["current"];
+                        if cur.is_null() {
+                            println!(
+                                "  {:<14} not found / no provider yet ({})",
+                                t["name"].as_str().unwrap_or(""),
+                                t["config_label"].as_str().unwrap_or("")
+                            );
+                        } else {
+                            println!(
+                                "  {:<14} {} · {} · key {} · quota unknown",
+                                t["name"].as_str().unwrap_or(""),
+                                cur["provider"].as_str().unwrap_or(""),
+                                cur["model"].as_str().unwrap_or(""),
+                                cur["masked"].as_str().unwrap_or("—")
+                            );
+                        }
+                    }
+                    let preset_rows = state["presets"].as_array().cloned().unwrap_or_default();
+                    let presets: Vec<&str> = preset_rows
+                        .iter()
+                        .filter_map(|p| p["id"].as_str())
+                        .collect();
+                    println!("\nPresets: {}", presets.join(", "));
+                    println!("Switch (boss): CREWDIARY_PROVIDER_KEY=… crewdiary provider switch <tool> <preset>");
+                    println!("Request (agent): crewdiary provider request --agent <name> <tool> <preset>");
+                }
+            }
+            ProviderAction::Import => {
+                let actor = team::current_actor(&conn)?;
+                team::require_approve(&actor)?;
+                let out = provider::import_existing(&conn, &actor.name)?;
+                println!(
+                    "{} imported {} existing config(s) as default — nothing overwritten, keys masked",
+                    paint("32", "✓"),
+                    out["count"].as_i64().unwrap_or(0)
+                );
+            }
+            ProviderAction::Switch {
+                tool,
+                preset,
+                model,
+                endpoint,
+                dry_run,
+            } => {
+                let actor = team::current_actor(&conn)?;
+                team::require_approve(&actor)?;
+                let preview = provider::preview_switch(
+                    &conn,
+                    &tool,
+                    &preset,
+                    model.as_deref(),
+                    endpoint.as_deref(),
+                )?;
+                for line in preview["diff"].as_array().cloned().unwrap_or_default() {
+                    let mark = match line["kind"].as_str() {
+                        Some("del") => "-",
+                        Some("add") => "+",
+                        _ => " ",
+                    };
+                    println!("{mark} {}", line["text"].as_str().unwrap_or(""));
+                }
+                println!(
+                    "Precedent: you approved this {}× · quota unknown (Phase 2)",
+                    preview["precedent"].as_i64().unwrap_or(0)
+                );
+                if dry_run {
+                    println!("Dry run — nothing changed.");
+                } else {
+                    let key = std::env::var("CREWDIARY_PROVIDER_KEY").unwrap_or_default();
+                    let out = provider::execute_switch(
+                        &conn,
+                        &tool,
+                        &preset,
+                        model.as_deref(),
+                        endpoint.as_deref(),
+                        &key,
+                        &actor.name,
+                    )?;
+                    println!("{} switched {} → {} (backup saved, diary receipt written, key never in diary)",
+                        paint("32", "✓"), tool,
+                        out["provider"].as_str().unwrap_or(&preset));
+                }
+            }
+            ProviderAction::Request {
+                agent,
+                tool,
+                preset,
+                model,
+                endpoint,
+                reason,
+            } => {
+                if let Ok(aid) = db::agent_id(&conn, &agent) {
+                    db::verify_agent_token(
+                        &conn,
+                        aid,
+                        std::env::var("CREWDIARY_AGENT_TOKEN").ok().as_deref(),
+                    )?;
+                }
+                let id = provider::request_switch(
+                    &conn,
+                    &agent,
+                    &tool,
+                    &preset,
+                    model.as_deref(),
+                    endpoint.as_deref(),
+                    &reason,
+                )?;
+                println!("{} switch request #{} waiting in Decide — the boss approves, agents never self-switch",
+                    paint("32", "✓"), id);
+            }
+            ProviderAction::Undo { tool } => {
+                let actor = team::current_actor(&conn)?;
+                team::require_approve(&actor)?;
+                provider::undo(&conn, &tool, &actor.name)?;
+                println!(
+                    "{} {} restored from pre-switch backup (diary receipt written)",
+                    paint("32", "✓"),
+                    tool
+                );
+            }
+        },
         Cmd::Demo { action } => match action {
             DemoAction::Seed { force } => demo::seed(&conn, force)?,
         },

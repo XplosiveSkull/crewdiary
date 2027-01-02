@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.25.0 — 2027-01-02 — Providers: the switch that asks the boss
+- **Provider switch core (Phase 1)**: Claude Code, Codex, Gemini CLI and OpenCode switch between ~20 presets (Anthropic, OpenAI, Kimi, DeepSeek, GLM, MiniMax, OpenRouter, Bedrock, NIM, SiliconFlow, Groq, Together, Fireworks, Mistral, xAI, Gemini, Qwen, StepFun, Ollama, LM Studio, Custom) — pick preset, paste key, diff preview, approve. Key-fields-only edits preserve hooks/MCP/comments where the format allows (JSONC/TOML limits stated in-app); atomic write, backup before every switch, one-click undo.
+- **Boss gate**: agent-requested switches (`crewdiary provider request`) land in Decide and execute only on boss approval with the key presented at approve time — keys are never stored in the diary, ledger, settings or exports (masked ••••last4 only), only in the tool's own config. Every switch/undo/import writes a diary receipt; precedent counts shown on the sheet.
+- **Import existing**: current tool config imported read-only as saved "default", nothing overwritten. Providers screen in the glass GUI (light + dark); quota/balance honestly labelled unknown until Phase 2.
+- GitHub-only release: crates.io publishing paused until publisher info + credits are added.
+
 ## 0.24.1 — 2027-01-02 — Installer release + CI green
 - **App installer release**: standalone Tauri app version synced across core, desktop shell and npm wrapper; Linux `.deb` installer built and attached to the GitHub Release with `SHA256SUMS`. Windows NSIS / macOS `.dmg` / AppImage build in CI once the app-release workflow is pasted and the version tag is pushed; Microsoft Store MSIX route remains prepared in `packaging/msix/`.
 - **CI flake fixed**: integration tests no longer collide on pid-derived ports (tunnel + phone tests shared one port under parallel runs) — every test now takes a unique free port, HTTP reads time out instead of hanging, and the hands verdict window is hardened for loaded CI runners. CI green.

@@ -513,6 +513,60 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
 .keys p{margin-top:var(--s3);display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .keys .btn{margin-top:var(--s5)}
 
+/* ===== PROVIDERS ===== */
+.provtop{display:flex;align-items:flex-start;gap:var(--s4);flex-wrap:wrap}
+.provtop>div{flex:1 1 320px;min-width:0}
+.provtop .btn{flex:0 0 auto}
+.presetrow{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
+.provgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s5);align-items:start}
+.provcard.sel{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+.provhead{display:flex;align-items:center;gap:var(--s3)}
+.provmark{
+  width:42px;height:42px;border-radius:var(--r-control);flex:0 0 auto;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:var(--agent-tile);color:var(--ink);font-weight:700;
+}
+.provhead>div{flex:1;min-width:0}
+.provhead .meta{overflow-wrap:anywhere;font-family:var(--font-mono);font-size:11px}
+.provcur{
+  margin-top:var(--s4);padding:var(--s3) var(--s4);border-radius:var(--r-control);
+  background:var(--well);border:1px solid var(--line);overflow-wrap:anywhere;
+}
+.provcur b{font-size:var(--text-title)}
+.provcur .meta{margin-top:2px}
+.savedrow{
+  display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;
+  padding:var(--s3) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;
+}
+.savedrow>div{flex:1;min-width:160px}
+.savedrow .btn{min-height:32px;padding:0 var(--s3);font-size:var(--text-meta)}
+.provform{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);margin-top:var(--s4)}
+.provform .wide{grid-column:1/-1}
+.provform label{display:flex;flex-direction:column;gap:var(--s1);
+  font-size:var(--text-meta);font-weight:600;color:var(--meta)}
+.provform select,.provform input,.sheetkey input{
+  width:100%;min-height:40px;padding:0 var(--s3);border-radius:var(--r-control);
+  background:var(--tile);border:1px solid var(--line-strong);outline:none;min-width:0;
+}
+.provform select:focus,.provform input:focus,.sheetkey input:focus{
+  border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.provform .btnrow{margin-top:var(--s2)}
+.diffsheet{border-color:var(--accent);margin-bottom:var(--s5)}
+.diff{margin-top:var(--s3);border:1px solid var(--line);border-radius:var(--r-control);overflow:hidden}
+.diff div{
+  padding:var(--s2) var(--s3);font:12px/1.6 var(--font-mono);
+  white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--line);
+}
+.diff div:last-child{border-bottom:0}
+.diff .del{background:var(--reject-soft);color:var(--reject-text)}
+.diff .add{background:var(--approve-soft);color:var(--approve-text)}
+.diff .same{background:var(--well);color:var(--meta)}
+.sheetkey{display:flex;gap:var(--s3);flex-wrap:wrap;align-items:center;margin-top:var(--s4)}
+.sheetkey label{font-weight:600}
+.sheetkey input{flex:1 1 260px;width:auto}
+@media (max-width:1080px){.provgrid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.provform{grid-template-columns:minmax(0,1fr)}}
+
 /* ===== RESPONSIVE ===== */
 @media (max-width:1180px){
   .board{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -581,6 +635,7 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
     <a href="#journal" data-nav="journal"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M12 5v16" /> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" /> </svg><span>Journal</span></a>
     <a href="#planner" data-nav="planner"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M8 2v3" /> <path d="M16 2v3" /> <rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M3 9h18" /> <path d="m9 15 2 2 4-4" /> </svg><span>Planner</span></a>
     <a href="#crew" data-nav="crew"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <path d="M16 3.128a4 4 0 0 1 0 7.744" /> <path d="M22 21v-2a4 4 0 0 0-3-3.87" /> <circle cx="9" cy="7" r="4" /> </svg><span>Crew</span></a>
+    <a href="#providers" data-nav="providers"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg><span>Providers</span></a>
     <a href="#report" data-nav="report"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2" /> <path d="M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2" /> <path d="M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3" /> <path d="M4 22h16" /> <path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z" /> <path d="M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3" /> </svg><span>Report</span></a>
     <a href="#connect" data-nav="connect"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/></svg><span>Connect</span></a>
     <a href="#hands" data-nav="hands"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6.5a1.5 1.5 0 0 0-3 0V11m0-5.5v-2a1.5 1.5 0 0 0-3 0V11m0-7.5a1.5 1.5 0 0 0-3 0V12m6-1a1.5 1.5 0 0 1 3 0v3c0 3.5-2.5 6-6 6s-5-1.8-6.6-4.6L4 12.6c-.4-.8.1-1.7.9-1.9.6-.2 1.3.1 1.6.7L8 14V6.5a1.5 1.5 0 0 1 3 0"/></svg><span>Hands</span></a>
@@ -646,6 +701,21 @@ textarea.orders:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--acce
   </div>
 
   </section><section class="view" data-view="crew"><div class="crewgrid" id="crewgrid"><div class="card empty"><b>Opening the diary…</b>Loading your crew.</div></div><section class="card module" id="crew"><p class="label">Crew · boss view</p><div id="bosstable"></div></section>
+
+  </section><section class="view" data-view="providers">
+    <section class="card" id="providers" style="margin-bottom:var(--s5)">
+      <div class="provtop"><div>
+        <p class="label">Providers · the switch that asks the boss</p>
+        <h3>Your crew, one switch.</h3>
+        <p class="meta" id="provtruth" role="status">Loading providers…</p>
+      </div>
+      <button class="btn primary" id="provimport" type="button" onclick="provImport()">Import existing</button></div>
+      <p class="label" style="margin-top:var(--s4)">Presets · tap to fill the selected tool</p>
+      <div class="presetrow" id="provpresets" role="group" aria-label="Provider presets"></div>
+      <p class="meta" style="margin-top:var(--s3)">Only endpoint, model and key fields change — plugins, hooks and comments survive. A backup is saved before every switch, and Undo restores it. <b>Keys never in the diary:</b> a key goes only into the tool's own config; the diary keeps the provider name and a masked suffix.</p>
+    </section>
+    <section class="card diffsheet" id="provsheet" hidden aria-live="polite"><div id="provsheetbody"></div></section>
+    <div class="provgrid" id="provgrid"><div class="card empty"><b>Opening the diary…</b>Loading your providers.</div></div>
 
   </section><section class="view" data-view="report"><section class="card module" id="report"><p class="label">Report</p><div id="reportbody"><div class="empty"><b>Opening the diary…</b>Loading your report.</div></div></section>
 
@@ -917,6 +987,17 @@ function pretty(e){if(KIND_LABEL[e.kind])return KIND_LABEL[e.kind];try{const p=J
 async function decide(id,action){const btns=document.querySelectorAll("#queue .btn");btns.forEach(b=>b.disabled=true);
   const note=($("#note-"+id)?.value||"").trim();
   try{const r=await api("/api/decide",{id,action,note});
+  if(r.needs_provider_key){const n=r.needs_provider_key;
+    /* Agent-requested switch: nothing was decided. Collect the key
+       in the Providers sheet, then re-post approve with it. */
+    showView("providers");await loadProviders();
+    const i=(PROV?.tools||[]).findIndex(t=>t.id===n.tool);
+    if(i>=0){provSelect(i);provFill(i,n.preset,n.model||"",n.endpoint||"");}
+    await openProvPreview({tool:n.tool,preset:n.preset,
+      model:n.model||undefined,endpoint:n.endpoint||undefined,reason:n.reason||""},
+      "",n.decision_id,note);
+    toast("This switch needs the provider key — paste it to approve. It never goes in the diary.");
+    return;}
   toast(`${action==="approve"?"Approved":"Rejected"}: ${r.title}`,id);load();}
   catch(e){toast(e.message);load();}}
 async function dropTask(ev,col){ev.preventDefault();
@@ -971,6 +1052,190 @@ async function connectTool(slug){try{const r=await api("/api/connect",{tool:slug
     Paste where: ${esc(r.paste_where)}${r.hook_where?" · hook: "+esc(r.hook_where):""}</p>
     <pre>${esc(r.hook_snippet||r.snippet)}</pre><p class="meta">${esc(r.next)}</p>`;
   toast(`${r.agent} joined the crew`);load();}catch(e){toast(e.message)}}
+/* Providers Phase 1: boss-only switch surface. Agents may request a
+   switch (it lands in Decide); only the boss approves, and the key is
+   pasted at approve time — never stored, never in the diary. */
+let PROV=null,provSelTool=null,provSheet=null;
+function provQuota(q){
+  if(q==null||q===""||q==="unknown")return "quota unknown · Phase 2";
+  if(typeof q==="string")return q;
+  return q.label||q.text||(q.remaining!=null?String(q.remaining)+" left":"quota unknown · Phase 2");}
+function provPrecedent(p){
+  if(p==null||p===""||p===0)return "";
+  if(typeof p==="number")return `Precedent · you approved this ${p}×`;
+  return "Precedent · "+String(p);}
+function provPreset(id){return (PROV?.presets||[]).find(p=>p.id===id)||null;}
+function provEndpoint(p,toolId){
+  if(!p)return "";
+  const anthropic=/claude|anthropic/i.test(toolId||"");
+  return (anthropic?(p.anthropic_url||p.openai_url):(p.openai_url||p.anthropic_url))||"";}
+async function loadProviders(){
+  try{PROV=await api("/api/providers");renderProviders();}
+  catch(e){$("#provtruth").textContent="Could not load providers: "+e.message;
+    $("#provgrid").innerHTML=`<div class="card empty"><b>Providers unreachable.</b>${esc(e.message)}</div>`;}}
+function renderProviders(){
+  const tools=PROV.tools||[],presets=PROV.presets||[],truth=PROV.truth||{};
+  if(!tools.some(t=>t.id===provSelTool))
+    provSelTool=(tools.find(t=>t.detected)||tools[0]||{}).id||null;
+  const detected=truth.tools_detected??tools.filter(t=>t.detected).length;
+  const saved=truth.providers_saved??tools.reduce((n,t)=>n+(t.saved||[]).length,0);
+  const last=typeof truth.last_switch==="string"&&truth.last_switch
+    ?` · last switch ${truth.last_switch}`:"";
+  $("#provtruth").textContent=
+    `${detected} tool${detected===1?"":"s"} detected · ${saved} provider${saved===1?"":"s"} saved · quota unknown — Phase 2, honestly not guessed${last}. Agents can request a switch; only you can approve it.`;
+  $("#provpresets").innerHTML=presets.length?presets.map((p,pi)=>
+    `<button type="button" class="chip" data-preset="${esc(p.id)}" aria-pressed="false" title="${esc(p.note||"")}" onclick="provPresetChip(${pi})">${esc(p.name||p.id)}</button>`).join("")
+    :'<span class="meta">No presets returned.</span>';
+  $("#provgrid").innerHTML=tools.length?tools.map((t,i)=>{
+    const cur=t.current,savedRows=t.saved||[];
+    const activePreset=(savedRows.find(x=>x.active)||{}).preset;
+    const startPreset=provPreset(activePreset)||presets[0]||{};
+    return `<section class="card provcard${t.id===provSelTool?" sel":""}" id="provcard-${i}" aria-label="${esc(t.name||t.id)} providers">
+    <div class="provhead"><span class="provmark" aria-hidden="true">${esc(t.mark||String(t.name||t.id||"?").slice(0,2))}</span>
+      <div><h3>${esc(t.name||t.id)}</h3><div class="meta">${esc(t.config_label||"")}</div></div>
+      ${t.detected?'<span class="tag gate">LIVE · detected</span>':'<span class="tag">Not found</span>'}
+      <button type="button" class="chip" data-provsel="${i}" aria-pressed="${t.id===provSelTool}" onclick="provSelect(${i})">${t.id===provSelTool?"Selected":"Use for presets"}</button></div>
+    <div class="provcur">${cur?`<b>${esc(cur.provider||"—")}</b>
+      <div class="meta">${esc(cur.model||"model not set")} · ${esc(cur.endpoint||"official endpoint")} · key ${esc(cur.masked||"••••")} · ${esc(provQuota(t.quota))}</div>`
+      :`<b>No provider yet</b><div class="meta">Import existing config, or pick a preset below. · ${esc(provQuota(t.quota))}</div>`}
+      ${t.restart_note?`<div class="meta">${esc(t.restart_note)}</div>`:""}</div>
+    ${savedRows.length?savedRows.map((x,j)=>`<div class="savedrow"><div>
+      <b>${esc(x.name||x.preset)}</b>${x.active?' <span class="tag gate">active</span>':""}
+      <div class="meta">${esc(x.model||"")} · ${esc(x.endpoint||"official endpoint")} · key ${esc(x.masked||"••••")}${provPrecedent(x.precedent)?" · "+esc(provPrecedent(x.precedent)):""}</div></div>
+      <button type="button" class="btn ghost" onclick="provSavedSwitch(${i},${j})">Switch</button></div>`).join("")
+      :'<p class="meta" style="margin-top:var(--s3)">No saved providers for this tool yet.</p>'}
+    <div class="provform">
+      <label class="wide">Preset<select id="prov-preset-${i}" onchange="provPresetChange(${i})" onfocus="provSelect(${i})">
+        ${presets.map(p=>`<option value="${esc(p.id)}"${p.id===startPreset.id?" selected":""}>${esc(p.name||p.id)}${p.note?" — "+esc(p.note):""}</option>`).join("")}
+      </select></label>
+      <label>Model<input id="prov-model-${i}" type="text" autocomplete="off" value="${esc(cur?.model||startPreset.model||"")}" placeholder="Model" onfocus="provSelect(${i})"></label>
+      <label>Endpoint<input id="prov-endpoint-${i}" type="text" autocomplete="off" value="${esc(cur?.endpoint||provEndpoint(startPreset,t.id))}" placeholder="Official endpoint" onfocus="provSelect(${i})"></label>
+      <label class="wide">API key<input id="prov-key-${i}" type="password" autocomplete="off" placeholder="Paste key — only into this tool's config, never the diary" onfocus="provSelect(${i})"></label>
+      <div class="btnrow wide" style="margin-top:0">
+        <button type="button" class="btn primary" onclick="provPreview(${i})">Preview switch</button>
+        <button type="button" class="btn ghost" onclick="provUndo(${i})"${t.detected?"":" disabled"}>Undo last switch</button>
+      </div>
+    </div></section>`;}).join("")
+    :'<div class="card empty"><b>No tools returned.</b>Import existing config to begin.</div>';
+  provMarkChips();}
+function provMarkChips(){
+  const i=(PROV?.tools||[]).findIndex(t=>t.id===provSelTool);
+  const sel=i>=0?$("#prov-preset-"+i)?.value:null;
+  document.querySelectorAll("#provpresets .chip").forEach(c=>
+    c.setAttribute("aria-pressed",c.dataset.preset===sel));}
+function provSelect(i){
+  const t=(PROV?.tools||[])[i];if(!t||provSelTool===t.id){provMarkChips();return;}
+  provSelTool=t.id;
+  document.querySelectorAll(".provcard").forEach((c,j)=>c.classList.toggle("sel",j===i));
+  document.querySelectorAll("[data-provsel]").forEach(b=>{
+    const on=+b.dataset.provsel===i;b.setAttribute("aria-pressed",on);
+    b.textContent=on?"Selected":"Use for presets";});
+  provMarkChips();}
+function provFill(i,presetId,model,endpoint){
+  const t=(PROV?.tools||[])[i],p=provPreset(presetId);if(!t)return;
+  const sel=$("#prov-preset-"+i);
+  if(sel&&p)sel.value=p.id;
+  if(model!=null)$("#prov-model-"+i).value=model;
+  else if(p)$("#prov-model-"+i).value=p.model||"";
+  if(endpoint!=null)$("#prov-endpoint-"+i).value=endpoint;
+  else if(p)$("#prov-endpoint-"+i).value=provEndpoint(p,t.id);
+  provMarkChips();}
+function provPresetChange(i){provSelect(i);provFill(i,$("#prov-preset-"+i).value);}
+function provPresetChip(pi){
+  const presetId=(PROV?.presets||[])[pi]?.id;if(!presetId)return;
+  const tools=PROV?.tools||[];
+  let i=tools.findIndex(t=>t.id===provSelTool);if(i<0)i=0;
+  if(!tools.length){toast("No tool to fill yet — import existing first");return;}
+  provSelect(i);provFill(i,presetId);
+  $("#provcard-"+i)?.scrollIntoView({behavior:"smooth",block:"center"});
+  $("#prov-key-"+i)?.focus();}
+function provPreview(i){
+  const t=(PROV?.tools||[])[i];if(!t)return;
+  const preset=$("#prov-preset-"+i).value;
+  if(!preset){toast("Pick a preset first");return;}
+  const key=$("#prov-key-"+i).value;$("#prov-key-"+i).value="";
+  openProvPreview({tool:t.id,preset,
+    model:$("#prov-model-"+i).value.trim()||undefined,
+    endpoint:$("#prov-endpoint-"+i).value.trim()||undefined},key,null);}
+function provSavedSwitch(i,j){
+  const t=(PROV?.tools||[])[i],x=(t?.saved||[])[j];if(!t||!x)return;
+  provSelect(i);provFill(i,x.preset,x.model||"",x.endpoint||"");
+  openProvPreview({tool:t.id,preset:x.preset,
+    model:x.model||undefined,endpoint:x.endpoint||undefined},"",null);}
+async function openProvPreview(req,key,decisionId,note){
+  provSheet={...req,decision_id:decisionId||null,note:note||""};
+  let preview=null,err="";
+  try{preview=await api("/api/provider-preview",
+    {tool:req.tool,preset:req.preset,model:req.model,endpoint:req.endpoint});}
+  catch(e){err=e.message;}
+  renderProvSheet(preview,err,key||"");}
+function renderProvSheet(preview,err,key){
+  const req=provSheet;if(!req)return;
+  const tool=(PROV?.tools||[]).find(t=>t.id===req.tool);
+  const name=preview?.name||provPreset(req.preset)?.name||req.preset;
+  const model=preview?.model||req.model||provPreset(req.preset)?.model||"";
+  const endpoint=preview?.endpoint||req.endpoint||"official endpoint";
+  const diff=preview?.diff||[];
+  const prec=provPrecedent(preview?.precedent);
+  $("#provsheetbody").innerHTML=`
+    <p class="label">${req.decision_id?`Agent requested this switch · decision #${esc(req.decision_id)} — your verdict`:"Switch asks boss"}</p>
+    <h3 style="margin-top:var(--s2)">${esc(tool?.name||req.tool)} → ${esc(name)}?</h3>
+    <p class="meta">${esc(model)} · ${esc(endpoint)} · ${esc(provQuota(preview?.quota))}${prec?" · "+esc(prec):""}</p>
+    ${req.reason?`<p class="meta" style="margin-top:var(--s2)">Reason given: ${esc(req.reason)}</p>`:""}
+    ${err?`<p class="meta" style="margin-top:var(--s2);color:var(--reject-text)">Preview failed: ${esc(err)} — approving will still be checked before anything is written.</p>`:""}
+    ${diff.length?`<div class="diff" aria-label="Config diff, key fields only">${diff.map(d=>
+      `<div class="${["del","add","same"].includes(d.kind)?d.kind:"same"}">${d.kind==="del"?"− ":d.kind==="add"?"+ ":"  "}${esc(d.text||"")}</div>`).join("")}</div>`
+      :'<p class="meta" style="margin-top:var(--s3)">Key fields only will change; a backup is saved first and Undo restores it.</p>'}
+    <div class="sheetkey"><label for="provsheetkey">Provider key</label>
+      <input id="provsheetkey" type="password" autocomplete="off" placeholder="Paste key — never in the diary">
+      <span class="meta">Goes only into ${esc(tool?.name||req.tool)}'s own config.</span></div>
+    <div class="btnrow">
+      <button type="button" class="btn approve" id="provapprove" onclick="provApproveSwitch()">Approve switch</button>
+      <button type="button" class="btn ghost" onclick="provCancelSheet()">Cancel</button>
+      <span class="meta">Diary receipt: provider + masked suffix only.</span></div>`;
+  const sheet=$("#provsheet");sheet.hidden=false;
+  const keyInput=$("#provsheetkey");keyInput.value=key||"";
+  sheet.scrollIntoView({behavior:"smooth",block:"center"});
+  keyInput.focus();}
+function provCancelSheet(){
+  const wasDecision=provSheet?.decision_id;
+  provSheet=null;const k=$("#provsheetkey");if(k)k.value="";
+  $("#provsheet").hidden=true;
+  if(wasDecision)toast("Not switched — the decision is still waiting in Decide");}
+async function provApproveSwitch(){
+  const req=provSheet;if(!req)return;
+  const key=$("#provsheetkey")?.value||"";
+  if(req.decision_id&&!key.trim()){
+    toast("Paste the provider key to approve — it never goes in the diary");
+    $("#provsheetkey")?.focus();return;}
+  const btn=$("#provapprove");if(btn)btn.disabled=true;
+  try{
+    if(req.decision_id){
+      const r=await api("/api/decide",{id:req.decision_id,action:"approve",note:req.note||"",key});
+      if(r.needs_provider_key){toast("Paste the provider key to approve");return;}
+      toast(`Approved & switched: ${r.title||req.preset}`);}
+    else{
+      const r=await api("/api/provider-switch",
+        {tool:req.tool,preset:req.preset,model:req.model,endpoint:req.endpoint,key});
+      toast(`Switched ${req.tool} → ${r.provider||r.name||req.preset} — backup saved, diary receipt written`);}
+    provSheet=null;$("#provsheet").hidden=true;
+    await loadProviders();load();}
+  catch(e){toast(e.message);}
+  finally{if(btn)btn.disabled=false;}}
+async function provImport(){
+  const btn=$("#provimport");btn.disabled=true;
+  try{await api("/api/provider-import",{});
+    toast("Existing config imported as default — nothing overwritten");
+    await loadProviders();}
+  catch(e){toast(e.message);}
+  finally{btn.disabled=false;}}
+async function provUndo(i){
+  const t=(PROV?.tools||[])[i];if(!t)return;
+  if(!confirm(`Restore ${t.name||t.id} from its pre-switch backup?`))return;
+  try{await api("/api/provider-undo",{tool:t.id});
+    toast(`${t.name||t.id} restored from backup — diary receipt written`);
+    await loadProviders();}
+  catch(e){toast(e.message);}}
 function showLoadError(e){const bar=$("#loaderror");
   $("#loaderrortext").textContent="Could not load the diary: "+(e&&e.message?e.message:e)+". Check the terminal running crewdiary, then retry.";
   bar.classList.add("show");
@@ -1073,6 +1338,7 @@ let CURVIEW="decide";
 const VIEWMETA={decide:["Decide",null,null],journal:["Journal","The diary <em>writes itself.</em>","Did, decided, blocked, spent — append-only, searchable, yours."],
 planner:["Planner","Drag the work. <em>Keep the receipts.</em>","Every move is recorded in the diary. Blocked work stays visible."],
 crew:["Crew","Your crew, <em>one screen.</em>","Who is working, who is blocked, who needs you — at a glance."],
+providers:["Providers","Your crew, <em>one switch.</em>","Switch providers in one click — agents request, you approve, keys never in the diary."],
 report:["Report","Proof, <em>not promises.</em>","A report card you can share — real decisions, no vanity numbers."],
 connect:["Connect","Connect in <em>one command.</em>","Pick an agent. Test the gate. Done — diary fills itself."],
 hands:["Hands","Hands that <em>ask first.</em>","BossBook skills and tappra hands, inside one crewdiary."],
@@ -1089,7 +1355,8 @@ function showView(v,skipLoad){if(!VIEWMETA[v])v="decide";CURVIEW=v;
  if(location.hash!=="#"+v){try{history.replaceState(null,"","#"+v)}catch(_){location.hash=v;}}
  if(STATE){try{renderDense(STATE.brief)}catch(e){showLoadError(e);}}
  window.scrollTo(0,0);document.querySelector("main").scrollTop=0;
- if(v==="decide"&&!skipLoad&&typeof load==="function")load();}
+ if(v==="decide"&&!skipLoad&&typeof load==="function")load();
+ if(v==="providers"&&typeof loadProviders==="function")loadProviders();}
 document.querySelectorAll("[data-nav]").forEach(a=>a.addEventListener("click",e=>{e.preventDefault();showView(a.dataset.nav)}));
 addEventListener("hashchange",()=>{const v=viewFromHash();
  if(v){if(v!==CURVIEW)showView(v);}else if(location.hash)showView("decide");});

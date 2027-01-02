@@ -24,6 +24,7 @@ pub mod notify;
 #[allow(dead_code)]
 pub mod precedent;
 pub mod proof;
+pub mod provider;
 pub mod scar;
 pub mod setup;
 pub mod shift;

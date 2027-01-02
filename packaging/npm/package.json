@@ -1,6 +1,6 @@
 {
   "name": "crewdiary",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "description": "You don't manage tasks anymore. You manage a crew. Local-first diary + approval gate + BossBook rules + hands for a human who works with AI agents.",
   "license": "MIT",
   "homepage": "https://github.com/XplosiveSkull/crewdiary",

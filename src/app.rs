@@ -7,7 +7,7 @@
 //! Single binary serves the UI on 127.0.0.1 only and opens the browser.
 //! A per-launch token guards every API call (CSRF / other local pages).
 
-use crate::{brief, connect, db, dump, hook, team};
+use crate::{brief, connect, db, dump, hook, provider, team};
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
 use std::io::{Read, Write};
@@ -366,13 +366,49 @@ fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result
             };
             let actor = team::current_actor(conn)?;
             team::require_approve(&actor)?;
-            let (agent_id, title): (i64, String) = conn
+            let (agent_id, title, context): (i64, String, String) = conn
                 .query_row(
-                    "SELECT agent_id, title FROM decisions WHERE id=?1 AND status='pending'",
+                    "SELECT agent_id, title, context FROM decisions WHERE id=?1 AND status='pending'",
                     params![id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .context("decision not pending (already decided?)")?;
+            // Agent-requested provider switch: the switch that asks
+            // the boss. Approving needs the key at approve time —
+            // it is never stored, logged, or echoed. Without a key
+            // nothing is decided; the GUI opens the Providers sheet
+            // to collect it, then re-posts approve with the key.
+            let mut switched = false;
+            if status == "approved" {
+                if let Some(req) = provider::parse_request(&context) {
+                    let key = v["key"].as_str().unwrap_or("");
+                    if key.trim().is_empty() {
+                        reply(
+                            s,
+                            "200 OK",
+                            "application/json",
+                            &serde_json::json!({"ok": false, "needs_provider_key": {
+                                "decision_id": id,
+                                "tool": req["tool"], "preset": req["preset"],
+                                "model": req["model"], "endpoint": req["endpoint"],
+                                "reason": req["reason"],
+                            }})
+                            .to_string(),
+                        );
+                        return Ok(());
+                    }
+                    provider::execute_switch(
+                        conn,
+                        req["tool"].as_str().unwrap_or(""),
+                        req["preset"].as_str().unwrap_or(""),
+                        req["model"].as_str(),
+                        req["endpoint"].as_str(),
+                        key,
+                        &actor.name,
+                    )?;
+                    switched = true;
+                }
+            }
             let note = v["note"].as_str().unwrap_or("").trim().to_string();
             let n = conn.execute(
                 "UPDATE decisions SET status=?1, decided_at=?2, decided_by=?3, answer=?4 WHERE id=?5 AND status='pending'",
@@ -392,8 +428,70 @@ fn handle(conn: &Connection, s: &mut std::net::TcpStream, token: &str) -> Result
                 s,
                 "200 OK",
                 "application/json",
-                &serde_json::json!({"ok": true, "status": status, "title": title}).to_string(),
+                &serde_json::json!({"ok": true, "status": status, "title": title, "switched": switched})
+                    .to_string(),
             );
+        }
+        // Providers Phase 1: boss-only switch surface. Token auth is
+        // global (above); every mutation also requires the boss
+        // actor. Keys pass straight to provider::execute_switch —
+        // never logged, never echoed in a reply.
+        ("GET", "/api/providers") => {
+            let out = provider::state_json(conn)?;
+            reply(s, "200 OK", "application/json", &out.to_string());
+        }
+        ("POST", "/api/provider-import") => {
+            let actor = team::current_actor(conn)?;
+            team::require_approve(&actor)?;
+            let out = provider::import_existing(conn, &actor.name)?;
+            reply(s, "200 OK", "application/json", &out.to_string());
+        }
+        ("POST", "/api/provider-preview") => {
+            let v: serde_json::Value = serde_json::from_str(&body).context("bad json")?;
+            let actor = team::current_actor(conn)?;
+            team::require_approve(&actor)?;
+            let tool = v["tool"].as_str().unwrap_or("").trim();
+            let preset = v["preset"].as_str().unwrap_or("").trim();
+            if tool.is_empty() || preset.is_empty() {
+                anyhow::bail!("tool and preset required");
+            }
+            let model = v["model"].as_str().map(str::trim).filter(|x| !x.is_empty());
+            let endpoint = v["endpoint"]
+                .as_str()
+                .map(str::trim)
+                .filter(|x| !x.is_empty());
+            let out = provider::preview_switch(conn, tool, preset, model, endpoint)?;
+            reply(s, "200 OK", "application/json", &out.to_string());
+        }
+        ("POST", "/api/provider-switch") => {
+            let v: serde_json::Value = serde_json::from_str(&body).context("bad json")?;
+            let actor = team::current_actor(conn)?;
+            team::require_approve(&actor)?;
+            let tool = v["tool"].as_str().unwrap_or("").trim();
+            let preset = v["preset"].as_str().unwrap_or("").trim();
+            if tool.is_empty() || preset.is_empty() {
+                anyhow::bail!("tool and preset required");
+            }
+            let model = v["model"].as_str().map(str::trim).filter(|x| !x.is_empty());
+            let endpoint = v["endpoint"]
+                .as_str()
+                .map(str::trim)
+                .filter(|x| !x.is_empty());
+            let key = v["key"].as_str().unwrap_or("");
+            let out =
+                provider::execute_switch(conn, tool, preset, model, endpoint, key, &actor.name)?;
+            reply(s, "200 OK", "application/json", &out.to_string());
+        }
+        ("POST", "/api/provider-undo") => {
+            let v: serde_json::Value = serde_json::from_str(&body).context("bad json")?;
+            let actor = team::current_actor(conn)?;
+            team::require_approve(&actor)?;
+            let tool = v["tool"].as_str().unwrap_or("").trim();
+            if tool.is_empty() {
+                anyhow::bail!("tool required");
+            }
+            let out = provider::undo(conn, tool, &actor.name)?;
+            reply(s, "200 OK", "application/json", &out.to_string());
         }
         ("POST", "/api/dump") => {
             let v: serde_json::Value = serde_json::from_str(&body).context("bad json")?;
@@ -903,6 +1001,15 @@ mod tests {
             "Test gate",
             "alwaysLike",
             "freezebanner",
+            // Providers Phase 1: switch asks the boss, keys never in diary
+            "data-nav=\"providers\"",
+            "data-view=\"providers\"",
+            "Your crew, one switch.",
+            "loadProviders",
+            "needs_provider_key",
+            "quota unknown",
+            "keys never in the diary",
+            "Approve switch",
         ] {
             assert!(PAGE.contains(needle), "page missing {needle}");
         }

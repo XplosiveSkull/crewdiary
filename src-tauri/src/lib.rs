@@ -54,11 +54,15 @@ pub fn run() {
 
             // Tray: pending count in tooltip, Open / Freeze / Autostart / Quit.
             let open = MenuItem::with_id(app, "open", "Open crewdiary", true, None::<&str>)?;
+            // Providers: tray opens the switch sheet — key paste +
+            // diff + boss approve happen in GUI, never silent.
+            let providers =
+                MenuItem::with_id(app, "providers", "Providers — switch…", true, None::<&str>)?;
             let freeze = MenuItem::with_id(app, "freeze", "Freeze crew", true, None::<&str>)?;
             let autostart =
                 MenuItem::with_id(app, "autostart", "Start at login", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &freeze, &autostart, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &providers, &freeze, &autostart, &quit])?;
             let icon = app.default_window_icon().cloned().expect("bundled CD icon");
             let tray = TrayIconBuilder::with_id("crewdiary-tray")
                 .icon(icon)
@@ -67,6 +71,12 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main(app),
+                    "providers" => {
+                        show_main(app);
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.eval("location.hash='#providers';window.dispatchEvent(new HashChangeEvent('hashchange'))");
+                        }
+                    }
                     "freeze" => {
                         let on = !crewdiary::desktop::is_frozen();
                         let _ = crewdiary::desktop::set_freeze(on);

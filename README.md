@@ -5,6 +5,7 @@
 <p align="center">
   <strong>Your AI agents report to you, ask before risky moves, prove done, and remember every verdict.</strong><br>
   A local-first GUI diary + approval gate for people who manage agents — coders and non-coders alike.<br>
+  <strong>One app · 4 tools · 20 provider presets · 14 skills · 1 boss.</strong><br>
   Through the gate, agents cannot approve their own decisions — that rule is enforced in code, not in a prompt. (Trust boundary, honestly stated: crewdiary gates cooperative agents; it is not a sandbox against a same-user shell. See <a href="#trust-boundary--read-this">Trust boundary</a>.)
 </p>
 
@@ -86,6 +87,14 @@ version). Windows and macOS builds are prepared and land with
 the next tagged release; until then use Door 1 or 2 there.
 *(Binaries are unsigned for now, so your OS may show a warning.)*
 
+| OS | Installer | Status |
+|---|---|---|
+| Windows | NSIS `.exe` (standalone app) | Building in CI from the v0.24.1 tag — unsigned until Microsoft Store / signing lands, SmartScreen may warn |
+| macOS | `.dmg` (Apple silicon + Intel) | Building in CI from the v0.24.1 tag — unsigned, Gatekeeper may warn |
+| Linux | AppImage + `.deb` | Building in CI; older Linux binary on Releases today |
+| Any (developers) | `cargo install crewdiary` | crates.io paused while publisher info + credits are added — GitHub is the live door |
+| Phone | Installable PWA by QR | Live, no APK by design |
+
 **Door 4 · Just the rules.**
 [BossBook](https://github.com/XplosiveSkull/crewdiary/tree/main/skills/bossbook) — fourteen agent skills for running
 agents like a crew (nine BossBook rules plus five memory skills:
@@ -106,7 +115,7 @@ npx skills add XplosiveSkull/crewdiary
 > phone on your own network. There is no APK; the PWA is the
 > phone door, by design (local-first, no cloud push).
 >
-> **Install doors today:** crates.io ✓ live · GitHub ✓ live ·
+> **Install doors today:** GitHub ✓ live · crates.io ⏸ paused (publisher info + credits) ·
 > Linux binary ✓ (older v0.21.0) · Windows/macOS ⏳ next tagged
 > release · npm ⏳ unpublished · phone PWA ✓ / APK — none.
 > Setup is idempotent and reversible: re-running rewrites nothing;
@@ -216,6 +225,7 @@ never lose the record.
 | **Statusline** | Pending verdicts, trust state and freeze status inside your terminal, always visible. |
 | **Telegram verdict** | Decision cards in Telegram for bosses who live there. *(Adapter; phone PWA is the primary verdict surface.)* |
 | **Alert hygiene** | Quiet hours, snooze, dedup and minimum-wait rules — your crew interrupts you only when it matters. |
+| **Providers — the switch that asks the boss** | Switch Claude Code, Codex, Gemini CLI or OpenCode between ~20 provider presets in one click: pick preset, paste key, see the diff, approve. Only connection fields change — hooks, MCP and comments survive; backup + undo every time; agent-requested switches land in Decide, never self-approved; every switch gets a diary receipt and keys never enter the diary. Quota/balance cards are Phase 2 — labelled unknown until then. |
 | **Dark / light + accent picker** | Both themes, your accent colour, dense GUI that uses every pixel. Approve stays green, Reject stays red — always. |
 
 ## Memory that enforces — five skills on one ledger
