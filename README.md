@@ -5,7 +5,7 @@
 <p align="center">
   <strong>Your AI agents report to you, ask before risky moves, prove done, and remember every verdict.</strong><br>
   A local-first GUI diary + approval gate for people who manage agents — coders and non-coders alike.<br>
-  <strong>One app · 4 tools · 20 provider presets · 14 skills · 1 boss.</strong><br>
+  <strong>One app · 4 tools · 21 provider presets · 14 skills · 1 boss.</strong><br>
   Through the gate, agents cannot approve their own decisions — that rule is enforced in code, not in a prompt. (Trust boundary, honestly stated: crewdiary gates cooperative agents; it is not a sandbox against a same-user shell. See <a href="#trust-boundary--read-this">Trust boundary</a>.)
 </p>
 
@@ -41,8 +41,11 @@ Download the crewdiary app for Windows (.exe), macOS (.dmg) or Linux
 double-click, and you are the boss: native window, tray icon with
 pending-verdict count, notifications when a decision waits, first-run
 welcome that connects your agents for you. No terminal anywhere.
-*(Installer builds land with the first app release; until then Doors
-1–3 below are live today.)*
+**v0.25.0 installers are live now** — Windows, macOS (Apple silicon
++ Intel) and Linux, on the
+[v0.25.0 release](https://github.com/XplosiveSkull/crewdiary/releases/tag/v0.25.0).
+*(Unsigned for now, so SmartScreen/Gatekeeper may warn until the
+Microsoft Store / signing route lands.)*
 
 **Door 1 · Paste one prompt (agent door).**
 Give this to Claude Code, Codex, OpenCode, or any agent with a shell.
@@ -80,18 +83,18 @@ crewdiary setup        # detects your agents, connects them, proves the gate
 crewdiary app          # open the GUI
 ```
 
-**Door 3 · Download the app (Linux today).** A ready-made Linux
-build is on [GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases)
-(currently the v0.21.0 asset — crates.io carries the newest
-version). Windows and macOS builds are prepared and land with
-the next tagged release; until then use Door 1 or 2 there.
+**Door 3 · Download the app (Windows, macOS, Linux — live).**
+Ready-made v0.25.0 installers are on
+[GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases/tag/v0.25.0):
+Windows `.exe`, macOS `.dmg` (Apple silicon + Intel), Linux
+`.deb` + AppImage. Double-click and you are the boss.
 *(Binaries are unsigned for now, so your OS may show a warning.)*
 
 | OS | Installer | Status |
 |---|---|---|
-| Windows | NSIS `.exe` (standalone app) | Building in CI from the v0.24.1 tag — unsigned until Microsoft Store / signing lands, SmartScreen may warn |
-| macOS | `.dmg` (Apple silicon + Intel) | Building in CI from the v0.24.1 tag — unsigned, Gatekeeper may warn |
-| Linux | AppImage + `.deb` | Building in CI; older Linux binary on Releases today |
+| Windows | NSIS `.exe` (standalone app) | ✅ Live in v0.25.0 — unsigned until Microsoft Store / signing lands, SmartScreen may warn |
+| macOS | `.dmg` (Apple silicon + Intel) | ✅ Live in v0.25.0 — unsigned, Gatekeeper may warn |
+| Linux | AppImage + `.deb` | ✅ Live in v0.25.0 |
 | Any (developers) | `cargo install crewdiary` | crates.io paused while publisher info + credits are added — GitHub is the live door |
 | Phone | Installable PWA by QR | Live, no APK by design |
 
@@ -106,8 +109,9 @@ npx skills add XplosiveSkull/crewdiary
 ```
 
 > **`npx crewdiary setup` is coming** — the npm package is built,
-> unpublished; it lands once Windows/macOS release assets exist to
-> download. Until then, Doors 1–3 are the live install paths.
+> unpublished; the Windows/macOS/Linux release assets it downloads
+> are live in v0.25.0, npm publish is the remaining step. Until
+> then, Doors 0–3 are the live install paths.
 > We label what is real; that is the whole product.
 >
 > **Phone:** pair the installable PWA companion by QR
@@ -115,9 +119,10 @@ npx skills add XplosiveSkull/crewdiary
 > phone on your own network. There is no APK; the PWA is the
 > phone door, by design (local-first, no cloud push).
 >
-> **Install doors today:** GitHub ✓ live · crates.io ⏸ paused (publisher info + credits) ·
-> Linux binary ✓ (older v0.21.0) · Windows/macOS ⏳ next tagged
-> release · npm ⏳ unpublished · phone PWA ✓ / APK — none.
+> **Install doors today:** GitHub ✓ live · Windows/macOS/Linux
+> installers ✓ live (v0.25.0, unsigned) · crates.io ⏸ paused
+> (publisher info + credits) · npm ⏳ unpublished · phone PWA ✓ /
+> APK — none.
 > Setup is idempotent and reversible: re-running rewrites nothing;
 > `crewdiary setup --undo` restores configs byte-identical and
 > removes only the skills it added.
@@ -446,9 +451,9 @@ below: an agent with an unrestricted shell as your OS user is outside
 what any local tool can sandbox.
 
 **What is honestly not finished?**
-`npx crewdiary setup` (npm unpublished), Windows/macOS binaries
-(prepared, land with the next tagged release; the Linux asset is
-older v0.21.0), signed binaries (unsigned for now), real desktop
+`npx crewdiary setup` (npm unpublished), signed binaries
+(Windows/macOS/Linux v0.25.0 installers are live but unsigned),
+real desktop
 drivers for hands (mock desktop today, safety contract real), cloud
 push notifications (none — local-first), no APK (the PWA is the
 phone door), and measured skill lift (BossBook + memory skills:
@@ -515,7 +520,7 @@ BossBook (9 skills) + five memory skills + setup auto-installs all
 [crates.io](https://crates.io/crates/crewdiary) and
 [GitHub Releases](https://github.com/XplosiveSkull/crewdiary/releases).
 
-Next: Windows/macOS release assets, npm publish
+Next: npm publish
 (`npx crewdiary setup`), real OS drivers for hands, measured
 live-agent skill evals, signed binaries. Detail:
 [ROADMAP](https://github.com/XplosiveSkull/crewdiary/blob/main/docs/ROADMAP.md) ·
