@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1 — 2027-01-02 — Installer release + CI green
+- **App installer release**: standalone Tauri app version synced across core, desktop shell and npm wrapper; Linux `.deb` installer built and attached to the GitHub Release with `SHA256SUMS`. Windows NSIS / macOS `.dmg` / AppImage build in CI once the app-release workflow is pasted and the version tag is pushed; Microsoft Store MSIX route remains prepared in `packaging/msix/`.
+- **CI flake fixed**: integration tests no longer collide on pid-derived ports (tunnel + phone tests shared one port under parallel runs) — every test now takes a unique free port, HTTP reads time out instead of hanging, and the hands verdict window is hardened for loaded CI runners. CI green.
+
 ## 0.24.0 — 2027-01-01 — Standalone app (Tauri), zero terminal
 - **crewdiary app**: Tauri v2 native window wrapping the same Apple-glass GUI + Rust core in-process (token-guarded loopback, no browser, no console on Windows). Tray icon with pending-verdict tooltip + Open/Freeze/Start-at-login/Quit, native notifications when decisions arrive, single-instance, window size/position remembered, close-to-tray, `crewdiary://` deep link, auto-updater wired to GitHub Releases (signing key is a maintainer secret step — see docs).
 - First-run welcome in the GUI: connect agents (all 14 skills) → test verdict → Decide screen. Errors as GUI cards, never terminal text.
