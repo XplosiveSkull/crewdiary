@@ -1,0 +1,74 @@
+name: app-release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: ""
+          - os: macos-15
+            args: "--target aarch64-apple-darwin"
+          - os: macos-15-intel
+            args: "--target x86_64-apple-darwin"
+          - os: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin' || matrix.os == 'macos-15-intel' && 'x86_64-apple-darwin' || '' }}
+      - name: Linux deps
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: src-tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: "crewdiary ${{ github.ref_name }}"
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+  msix:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip MSIX until Store identity variables are set
+        id: gate
+        shell: pwsh
+        env:
+          IDN: ${{ vars.MS_STORE_IDENTITY_NAME }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:IDN)) { "skip=true" >> $env:GITHUB_OUTPUT; Write-Host "MS Store identity vars not set - skipping MSIX (fail-soft)" } else { "skip=false" >> $env:GITHUB_OUTPUT }
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.gate.outputs.skip == 'false'
+      - name: Build raw exe (no bundle - MSIX wraps it)
+        if: steps.gate.outputs.skip == 'false'
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          cargo tauri build --no-bundle
+        working-directory: src-tauri
+      - name: Pack MSIX for the Store
+        if: steps.gate.outputs.skip == 'false'
+        shell: pwsh
+        env:
+          MS_STORE_IDENTITY_NAME: ${{ vars.MS_STORE_IDENTITY_NAME }}
+          MS_STORE_PUBLISHER: ${{ vars.MS_STORE_PUBLISHER }}
+          MS_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MS_STORE_PUBLISHER_DISPLAY_NAME }}
+        run: ./packaging/msix/pack.ps1 -Exe src-tauri/target/release/crewdiary-app.exe
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.skip == 'false'
+        with:
+          name: crewdiary-msixupload
+          path: dist-msix/*.msixupload
