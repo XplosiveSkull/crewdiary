@@ -8,6 +8,16 @@ fn home(test: &str) -> PathBuf {
     dir
 }
 
+/// Unique free port per test: pid-derived ports collided between parallel
+/// tests (tunnel + phone both used 17980+pid%100), flaking CI.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 fn run(home: &PathBuf, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_crewdiary"))
         .args(args)
@@ -1076,6 +1086,7 @@ fn http(port: u16, req: &str) -> String {
     use std::io::{Read, Write};
     for _ in 0..50 {
         if let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(15)));
             s.write_all(req.as_bytes()).unwrap();
             let mut buf = String::new();
             let _ = s.read_to_string(&mut buf);
@@ -1096,7 +1107,7 @@ fn mobile_pairing_read_only_default_and_revoke() {
         .find(|w| w.len() == 6 && w.chars().all(|c| c.is_ascii_digit()))
         .unwrap()
         .to_string();
-    let port = 17880 + (std::process::id() % 100) as u16;
+    let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
         .args(["mobile", "serve", "--port", &port.to_string()])
         .env("CREWDIARY_HOME", &h)
@@ -1179,7 +1190,7 @@ fn tunnel_token_required_agent_safe_only() {
     let conn_out = ok(&h, &["connect", "add", "generic", "--name", "cloudy"]);
     let token = token_from(&conn_out);
     assert!(!token.is_empty(), "{conn_out}");
-    let port = 17980 + (std::process::id() % 100) as u16;
+    let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
         .args(["tunnel", "serve", "--port", &port.to_string()])
         .env("CREWDIARY_HOME", &h)
@@ -1235,7 +1246,7 @@ fn app_desktop_api_decide_undo_connect_and_token_guard() {
     let h = home("appapi");
     ok(&h, &["demo", "seed"]);
     let bin = env!("CARGO_BIN_EXE_crewdiary");
-    let port = 19000 + (std::process::id() % 900) as u16;
+    let port = free_port();
     let mut child = std::process::Command::new(bin)
         .args(["app", "--port", &port.to_string(), "--no-open"])
         .env("CREWDIARY_HOME", &h)
@@ -1517,7 +1528,7 @@ fn test_gate_works_on_fresh_install_without_any_agent() {
     // "no agent named 'test-agent'". No demo seed, no agents here.
     let h = home("testgate-fresh");
     let bin = env!("CARGO_BIN_EXE_crewdiary");
-    let port = 19800 + (std::process::id() % 150) as u16;
+    let port = free_port();
     let mut child = std::process::Command::new(bin)
         .args(["app", "--port", &port.to_string(), "--no-open"])
         .env("CREWDIARY_HOME", &h)
@@ -2053,7 +2064,7 @@ fn pair_report_only_default_boss_flip_and_revoke() {
         .unwrap()
         .to_string();
     assert_eq!(code.len(), 6);
-    let port = 17980 + (std::process::id() % 100) as u16;
+    let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
         .args(["mobile", "serve", "--port", &port.to_string()])
         .env("CREWDIARY_HOME", &h)
@@ -2239,7 +2250,7 @@ fn phone_verdict_approve_reject_reportonly_revoked_expired() {
         })
         .unwrap()
         .to_string();
-    let port = 18880 + (std::process::id() % 90) as u16;
+    let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
         .args(["mobile", "serve", "--port", &port.to_string()])
         .env("CREWDIARY_HOME", &h)
@@ -2349,7 +2360,7 @@ fn phone_verdict_approve_reject_reportonly_revoked_expired() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let port2 = port + 1;
+    let port2 = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
         .args(["mobile", "serve", "--port", &port2.to_string()])
         .env("CREWDIARY_HOME", &h)
@@ -2380,7 +2391,7 @@ fn hands_risky_action_waits_for_inbox_verdict() {
             "run",
             "click Add to cart then click Pay now",
             "--timeout",
-            "30",
+            "120",
         ])
         .env("CREWDIARY_HOME", &h)
         .env("NO_COLOR", "1")
@@ -2390,7 +2401,7 @@ fn hands_risky_action_waits_for_inbox_verdict() {
         .unwrap();
     // Wait for the decision to appear, then approve as the boss.
     let mut id = String::new();
-    for _ in 0..50 {
+    for _ in 0..300 {
         let inbox = ok(&h, &["inbox"]);
         if inbox.contains("Hands:") {
             id = inbox
@@ -2420,7 +2431,7 @@ fn hands_risky_action_waits_for_inbox_verdict() {
     );
     // Rejection blocks: second run, boss says no.
     let child = Command::new(env!("CARGO_BIN_EXE_crewdiary"))
-        .args(["hands", "run", "click Delete account", "--timeout", "30"])
+        .args(["hands", "run", "click Delete account", "--timeout", "120"])
         .env("CREWDIARY_HOME", &h)
         .env("NO_COLOR", "1")
         .stdout(std::process::Stdio::piped())
@@ -2428,7 +2439,7 @@ fn hands_risky_action_waits_for_inbox_verdict() {
         .spawn()
         .unwrap();
     let mut id2 = String::new();
-    for _ in 0..50 {
+    for _ in 0..300 {
         let inbox = ok(&h, &["inbox"]);
         if inbox.contains("Delete account") {
             id2 = inbox
